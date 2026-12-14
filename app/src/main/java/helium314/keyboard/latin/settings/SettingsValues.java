@@ -170,6 +170,10 @@ public class SettingsValues {
     public final String mGlassHighlightBlendMode;
     public final int mGlassHighlightColor;
     public final int mGlassHighlightBlur;
+    public final boolean mGlassFakeDepth;
+    public final int mGlassFakeDepthOpacity;
+    public final int mGlassFakeDepthBlur;
+    public final int mGlassFakeDepthGap;
     public final float mKeypressSoundVolume;
     public final boolean mAutoCorrectionEnabledPerUserSettings;
     public final boolean mAutoCorrectCapitalizedSuggestion;
@@ -293,6 +297,10 @@ public class SettingsValues {
         mGlassHighlightBlendMode = prefs.getString(Settings.PREF_GLASS_HIGHLIGHT_BLEND_MODE, Defaults.PREF_GLASS_HIGHLIGHT_BLEND_MODE);
         mGlassHighlightColor = prefs.getInt(Settings.PREF_GLASS_HIGHLIGHT_COLOR, Defaults.PREF_GLASS_HIGHLIGHT_COLOR);
         mGlassHighlightBlur = readIntSafe(prefs, Settings.PREF_GLASS_HIGHLIGHT_BLUR, Defaults.PREF_GLASS_HIGHLIGHT_BLUR);
+        mGlassFakeDepth = prefs.getBoolean(Settings.PREF_GLASS_FAKE_DEPTH, Defaults.PREF_GLASS_FAKE_DEPTH);
+        mGlassFakeDepthOpacity = readIntSafe(prefs, Settings.PREF_GLASS_FAKE_DEPTH_OPACITY, Defaults.PREF_GLASS_FAKE_DEPTH_OPACITY);
+        mGlassFakeDepthBlur = readIntSafe(prefs, Settings.PREF_GLASS_FAKE_DEPTH_BLUR, Defaults.PREF_GLASS_FAKE_DEPTH_BLUR);
+        mGlassFakeDepthGap = readIntSafe(prefs, Settings.PREF_GLASS_FAKE_DEPTH_GAP, Defaults.PREF_GLASS_FAKE_DEPTH_GAP);
         mKeypressSoundVolume = prefs.getFloat(Settings.PREF_KEYPRESS_SOUND_VOLUME, Defaults.PREF_KEYPRESS_SOUND_VOLUME);
         mEnableEmojiAltPhysicalKey = prefs.getBoolean(Settings.PREF_ENABLE_EMOJI_ALT_PHYSICAL_KEY, Defaults.PREF_ENABLE_EMOJI_ALT_PHYSICAL_KEY);
         mEnableHardwareKeyboard = prefs.getBoolean(Settings.PREF_ENABLE_HARDWARE_KEYBOARD, Defaults.PREF_ENABLE_HARDWARE_KEYBOARD);

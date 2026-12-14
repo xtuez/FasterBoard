@@ -70,6 +70,10 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     public static final String PREF_GLASS_HIGHLIGHT_BLEND_MODE = "glass_highlight_blend_mode";
     public static final String PREF_GLASS_HIGHLIGHT_COLOR = "glass_highlight_color";
     public static final String PREF_GLASS_HIGHLIGHT_BLUR = "glass_highlight_blur";
+    public static final String PREF_GLASS_FAKE_DEPTH = "glass_fake_depth";
+    public static final String PREF_GLASS_FAKE_DEPTH_OPACITY = "glass_fake_depth_opacity";
+    public static final String PREF_GLASS_FAKE_DEPTH_BLUR = "glass_fake_depth_blur";
+    public static final String PREF_GLASS_FAKE_DEPTH_GAP = "glass_fake_depth_gap";
     public static final String PREF_THEME_DAY_NIGHT = "theme_auto_day_night";
     public static final String PREF_USER_COLORS_PREFIX = "user_colors_";
     public static final String PREF_USER_ALL_COLORS_PREFIX = "user_all_colors_";

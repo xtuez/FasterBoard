@@ -871,6 +871,10 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
         if (mEntranceAnimator != null) {
             mEntranceAnimator.cancel();
         }
+        final int prevLayerType = getLayerType();
+        if (prevLayerType == LAYER_TYPE_HARDWARE) {
+            setLayerType(LAYER_TYPE_NONE, null);
+        }
         mEntranceAnimProgress = 0f;
         invalidate();
         mEntranceAnimator = ValueAnimator.ofFloat(0f, 1f);
@@ -883,11 +887,17 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
         mEntranceAnimator.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(android.animation.Animator animation) {
+                if (prevLayerType == LAYER_TYPE_HARDWARE) {
+                    setLayerType(LAYER_TYPE_HARDWARE, null);
+                }
                 mEntranceAnimProgress = 1f;
                 invalidateAllKeys();
             }
             @Override
             public void onAnimationCancel(android.animation.Animator animation) {
+                if (prevLayerType == LAYER_TYPE_HARDWARE) {
+                    setLayerType(LAYER_TYPE_HARDWARE, null);
+                }
                 mEntranceAnimProgress = 1f;
                 invalidateAllKeys();
             }

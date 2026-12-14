@@ -393,8 +393,14 @@ public final class InputView extends FrameLayout {
         int fillColor = android.graphics.Color.argb(fillAlpha, android.graphics.Color.red(settings.mGlassFillColor), android.graphics.Color.green(settings.mGlassFillColor), android.graphics.Color.blue(settings.mGlassFillColor));
         int highlightColor = android.graphics.Color.argb(highlightAlpha, android.graphics.Color.red(settings.mGlassHighlightColor), android.graphics.Color.green(settings.mGlassHighlightColor), android.graphics.Color.blue(settings.mGlassHighlightColor));
 
+        float fakeDepthBlurPx = android.util.TypedValue.applyDimension(
+            android.util.TypedValue.COMPLEX_UNIT_DIP, settings.mGlassFakeDepthBlur, getResources().getDisplayMetrics());
+        float fakeDepthGapPx = android.util.TypedValue.applyDimension(
+            android.util.TypedValue.COMPLEX_UNIT_DIP, settings.mGlassFakeDepthGap, getResources().getDisplayMetrics());
         helium314.keyboard.latin.common.SquircleFrameDrawable bg = new helium314.keyboard.latin.common.SquircleFrameDrawable(
-            fillColor, highlightColor, highlightSizePx, highlightBlurPx, settings.mGlassHighlightBlendMode, cornerRadiusPx, isFloating, helium314.keyboard.latin.common.SquircleKeyDrawable.DEFAULT_SMOOTHING
+            fillColor, highlightColor, highlightSizePx, highlightBlurPx, settings.mGlassHighlightBlendMode, cornerRadiusPx, isFloating,
+            helium314.keyboard.latin.common.SquircleKeyDrawable.DEFAULT_SMOOTHING,
+            settings.mGlassFakeDepth, settings.mGlassFakeDepthOpacity, fakeDepthBlurPx, fakeDepthGapPx
         );
 
         boolean isNight = helium314.keyboard.latin.utils.ResourceUtils.isNight(getResources())

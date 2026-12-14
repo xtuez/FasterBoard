@@ -201,7 +201,7 @@ class SquircleKeyDrawable(
     }
 }
 
-class SquircleFrameDrawable(
+class SquircleFrameDrawable @JvmOverloads constructor(
     private var fillColor: Int,
     private var highlightColor: Int,
     private var highlightSizePx: Float,
@@ -209,11 +209,26 @@ class SquircleFrameDrawable(
     private var highlightBlendMode: String?,
     private var cornerRadiusPx: Float,
     private var bottomRounded: Boolean = false,
-    private var smoothing: Float = SquircleKeyDrawable.DEFAULT_SMOOTHING
+    private var smoothing: Float = SquircleKeyDrawable.DEFAULT_SMOOTHING,
+    private var fakeDepthEnabled: Boolean = false,
+    private var fakeDepthOpacity: Int = 0,
+    private var fakeDepthBlurPx: Float = 0f,
+    private var fakeDepthGapPx: Float = 0f
 ) : Drawable() {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = fillColor
+    }
+    private val fakeDepthPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val fakeDepthMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            blendMode = android.graphics.BlendMode.DST_IN
+        } else {
+            @Suppress("DEPRECATION")
+            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+        }
     }
     private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -228,6 +243,7 @@ class SquircleFrameDrawable(
     }
 
     private val fillPath = Path()
+    private val fakeDepthPath = Path()
     private val highlightPath = Path()
     private val innerHolePath = Path()
 
@@ -236,6 +252,14 @@ class SquircleFrameDrawable(
     }
 
     private fun applyHighlightSettings() {
+        val depthAlpha = (fakeDepthOpacity.coerceIn(0, 100) * 255f / 100f).toInt()
+        fakeDepthPaint.color = Color.argb(depthAlpha, 255, 255, 255)
+        fakeDepthPaint.maskFilter = if (fakeDepthBlurPx > 0.5f) {
+            android.graphics.BlurMaskFilter(fakeDepthBlurPx, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        } else {
+            null
+        }
+
         highlightPaint.color = highlightColor
         if (highlightBlurPx > 0.5f) {
             highlightPaint.maskFilter = android.graphics.BlurMaskFilter(highlightBlurPx, android.graphics.BlurMaskFilter.Blur.NORMAL)
@@ -290,6 +314,36 @@ class SquircleFrameDrawable(
             cornerRadiusPx, smoothing, bottomRounded
         )
 
+        if (fakeDepthEnabled) {
+            val gap = fakeDepthGapPx.coerceAtLeast(0f)
+            val l = b.left.toFloat() + gap
+            val t = b.top.toFloat() + gap
+            val r = b.right.toFloat() - gap
+            val bt = if (bottomRounded) b.bottom.toFloat() - gap else b.bottom.toFloat() + fakeDepthBlurPx * 2f
+            if (r > l && bt > t) {
+                SquircleKeyDrawable.buildSquirclePath(
+                    fakeDepthPath, l, t, r, bt,
+                    maxOf(0f, cornerRadiusPx - gap), smoothing, bottomRounded
+                )
+                fakeDepthMaskPaint.shader = android.graphics.LinearGradient(
+                    0f, b.top.toFloat(),
+                    0f, b.bottom.toFloat(),
+                    intArrayOf(
+                        Color.WHITE,
+                        Color.argb(120, 255, 255, 255),
+                        Color.argb(30, 255, 255, 255),
+                        Color.TRANSPARENT
+                    ),
+                    floatArrayOf(0f, 0.35f, 0.72f, 1f),
+                    android.graphics.Shader.TileMode.CLAMP
+                )
+            } else {
+                fakeDepthPath.reset()
+            }
+        } else {
+            fakeDepthPath.reset()
+        }
+
         val pad = highlightBlurPx * 3f + highlightSizePx + 48f
         highlightPath.reset()
         highlightPath.fillType = Path.FillType.EVEN_ODD
@@ -324,6 +378,19 @@ class SquircleFrameDrawable(
     override fun draw(canvas: Canvas) {
         if (Color.alpha(fillColor) > 0) {
             canvas.drawPath(fillPath, fillPaint)
+        }
+        if (fakeDepthEnabled && fakeDepthOpacity > 0 && !fakeDepthPath.isEmpty) {
+            val layerBounds = bounds
+            val saveCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                canvas.saveLayer(layerBounds.left.toFloat(), layerBounds.top.toFloat(), layerBounds.right.toFloat(), layerBounds.bottom.toFloat(), null)
+            } else {
+                @Suppress("DEPRECATION")
+                canvas.saveLayer(layerBounds.left.toFloat(), layerBounds.top.toFloat(), layerBounds.right.toFloat(), layerBounds.bottom.toFloat(), null, Canvas.ALL_SAVE_FLAG)
+            }
+            canvas.clipPath(fillPath)
+            canvas.drawPath(fakeDepthPath, fakeDepthPaint)
+            canvas.drawRect(layerBounds, fakeDepthMaskPaint)
+            canvas.restoreToCount(saveCount)
         }
         if (Color.alpha(highlightColor) > 0 && (highlightSizePx > 0f || highlightBlurPx > 0f)) {
             val layerBounds = bounds

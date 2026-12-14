@@ -25,21 +25,28 @@ import helium314.keyboard.settings.dialogs.ColorPickerDialog
 import helium314.keyboard.settings.preferences.ListPreference
 import helium314.keyboard.settings.preferences.Preference
 import helium314.keyboard.settings.preferences.SliderPreference
+import helium314.keyboard.settings.preferences.SwitchPreference
 
 @Composable
 fun HighlightSettingsScreen(
     onClickBack: () -> Unit,
 ) {
+    val prefs = LocalContext.current.prefs()
     val b = (LocalContext.current.getActivity() as? SettingsActivity)?.prefChanged?.collectAsState()
     if ((b?.value ?: 0) < 0)
         Log.v("irrelevant", "stupid way to trigger recomposition on preference change")
 
-    val items = listOf(
+    val fakeDepthEnabled = prefs.getBoolean(Settings.PREF_GLASS_FAKE_DEPTH, Defaults.PREF_GLASS_FAKE_DEPTH)
+    val items = listOfNotNull(
         Settings.PREF_GLASS_HIGHLIGHT_COLOR,
         Settings.PREF_GLASS_HIGHLIGHT_OPACITY,
         Settings.PREF_GLASS_HIGHLIGHT_BLEND_MODE,
         Settings.PREF_GLASS_HIGHLIGHT_SIZE,
         Settings.PREF_GLASS_HIGHLIGHT_BLUR,
+        Settings.PREF_GLASS_FAKE_DEPTH,
+        if (fakeDepthEnabled) Settings.PREF_GLASS_FAKE_DEPTH_OPACITY else null,
+        if (fakeDepthEnabled) Settings.PREF_GLASS_FAKE_DEPTH_BLUR else null,
+        if (fakeDepthEnabled) Settings.PREF_GLASS_FAKE_DEPTH_GAP else null,
     )
     SearchSettingsScreen(
         onClickBack = onClickBack,
@@ -116,6 +123,39 @@ fun createHighlightSettings(context: Context) = listOf(
             key = setting.key,
             default = Defaults.PREF_GLASS_HIGHLIGHT_BLUR,
             range = 0f..24f,
+            stepSize = 1,
+            description = { "${it}dp" }
+        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+    },
+    Setting(context, Settings.PREF_GLASS_FAKE_DEPTH, R.string.glass_fake_depth) {
+        SwitchPreference(it, Defaults.PREF_GLASS_FAKE_DEPTH) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+    },
+    Setting(context, Settings.PREF_GLASS_FAKE_DEPTH_OPACITY, R.string.glass_fake_depth_opacity) { setting ->
+        SliderPreference(
+            name = setting.title,
+            key = setting.key,
+            default = Defaults.PREF_GLASS_FAKE_DEPTH_OPACITY,
+            range = 0f..100f,
+            stepSize = 1,
+            description = { "${it.toInt()}%" }
+        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+    },
+    Setting(context, Settings.PREF_GLASS_FAKE_DEPTH_BLUR, R.string.glass_fake_depth_blur) { setting ->
+        SliderPreference(
+            name = setting.title,
+            key = setting.key,
+            default = Defaults.PREF_GLASS_FAKE_DEPTH_BLUR,
+            range = 0f..48f,
+            stepSize = 1,
+            description = { "${it}dp" }
+        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+    },
+    Setting(context, Settings.PREF_GLASS_FAKE_DEPTH_GAP, R.string.glass_fake_depth_gap) { setting ->
+        SliderPreference(
+            name = setting.title,
+            key = setting.key,
+            default = Defaults.PREF_GLASS_FAKE_DEPTH_GAP,
+            range = 0f..32f,
             stepSize = 1,
             description = { "${it}dp" }
         ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }

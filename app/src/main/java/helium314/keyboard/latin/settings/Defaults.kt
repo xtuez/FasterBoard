@@ -176,6 +176,10 @@ object Defaults {
     const val PREF_GLASS_HIGHLIGHT_BLEND_MODE = "normal"
     const val PREF_GLASS_HIGHLIGHT_COLOR = 0xFFFFFFFF.toInt()
     const val PREF_GLASS_HIGHLIGHT_BLUR = 3
+    const val PREF_GLASS_FAKE_DEPTH = false
+    const val PREF_GLASS_FAKE_DEPTH_OPACITY = 18
+    const val PREF_GLASS_FAKE_DEPTH_BLUR = 18
+    const val PREF_GLASS_FAKE_DEPTH_GAP = 10
     const val PREF_CLIPBOARD_HISTORY_RETENTION_TIME = 121 // no limit
     const val PREF_CLIPBOARD_HISTORY_PINNED_FIRST = true
     const val PREF_CLIPBOARD_USE_FILES = true

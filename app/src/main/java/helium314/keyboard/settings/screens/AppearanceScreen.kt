@@ -671,10 +671,13 @@ internal fun LiveKeyboardPreview(prefVersion: Int) {
                     host.removeAllViews()
                     val frame = FrameLayout(ctxTheme).apply {
                         setPadding(padSidePx, padTopPx, padSidePx, 0)
+                        val fakeDepthBlurPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_DIP, sv.mGlassFakeDepthBlur.toFloat(), dm)
+                        val fakeDepthGapPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_DIP, sv.mGlassFakeDepthGap.toFloat(), dm)
                         background = SquircleFrameDrawable(
                             fillColor, highlightColor, highlightSizePx, highlightBlurPx,
                             sv.mGlassHighlightBlendMode, cornerRadiusPx, isFloating,
-                            SquircleKeyDrawable.DEFAULT_SMOOTHING
+                            SquircleKeyDrawable.DEFAULT_SMOOTHING,
+                            sv.mGlassFakeDepth, sv.mGlassFakeDepthOpacity, fakeDepthBlurPx, fakeDepthGapPx
                         )
                         outlineProvider = object : ViewOutlineProvider() {
                             private val p = android.graphics.Path()

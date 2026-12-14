@@ -742,6 +742,10 @@ New dictionary:
     <string name="glass_highlight_blend_mode">Highlight blend mode</string>
     <string name="glass_highlight_color">Highlight color</string>
     <string name="glass_highlight_blur">Highlight blur</string>
+    <string name="glass_fake_depth">Fake depth</string>
+    <string name="glass_fake_depth_opacity">Fake depth opacity</string>
+    <string name="glass_fake_depth_blur">Fake depth blurness</string>
+    <string name="glass_fake_depth_gap">Fake depth gap</string>
     <string name="glass_blend_normal">Normal</string>
     <string name="glass_blend_add">Additive</string>
     <string name="glass_blend_screen">Screen</string>

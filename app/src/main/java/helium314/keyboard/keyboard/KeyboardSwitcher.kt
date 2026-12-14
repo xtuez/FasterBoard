@@ -461,6 +461,10 @@ class KeyboardSwitcher private constructor() {
         if (Settings.getValues().mIsFloatingKeyboard)
             inputView?.let { FloatingKeyboardUtils.setFloating(it.root) }
         if (!isShowingEmojiPalettes && !isShowingClipboardHistory) {
+            inputView?.keyboardFrame?.apply {
+                clipChildren = false
+                clipToPadding = false
+            }
             inputView?.wrapperView?.apply {
                 clipChildren = false
                 clipToPadding = false
