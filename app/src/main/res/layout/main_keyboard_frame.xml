@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Copyright (C) 2014 The Android Open Source Project
+    modified
+    SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
+-->
+
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_gravity="bottom"
+    android:orientation="vertical" >
+
+    <LinearLayout
+        android:id="@+id/float_handle_container"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:visibility="gone"
+        android:layout_width="match_parent"
+        android:layout_height="16dp">
+        <ImageView
+            android:id="@+id/drag_handle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:src="@drawable/ic_float_drag_dots" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/translate_bar_container"
+        android:layout_width="match_parent"
+        android:layout_height="60dp"
+        android:orientation="vertical"
+        android:paddingHorizontal="8dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp"
+        android:visibility="gone">
+
+        <View
+            android:id="@+id/translate_drag_handle"
+            android:layout_width="42dp"
+            android:layout_height="4dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="6dp" />
+
+        <LinearLayout
+            android:id="@+id/translate_main_row"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/translate_source_lang"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:gravity="center"
+                android:minWidth="46dp"
+                android:paddingHorizontal="10dp"
+                android:textSize="13.5sp"
+                android:textStyle="bold" />
+
+            <HorizontalScrollView
+                android:id="@+id/translate_input_scroll"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginHorizontal="6dp"
+                android:layout_weight="1"
+                android:fillViewport="true"
+                android:overScrollMode="never"
+                android:scrollbars="none">
+
+                <TextView
+                    android:id="@+id/translate_input_preview"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="12dp"
+                    android:singleLine="true"
+                    android:textSize="14sp" />
+            </HorizontalScrollView>
+
+            <TextView
+                android:id="@+id/translate_target_lang"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:gravity="center"
+                android:minWidth="46dp"
+                android:paddingHorizontal="10dp"
+                android:textSize="13.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <HorizontalScrollView
+            android:id="@+id/translate_lang_picker_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:overScrollMode="never"
+            android:scrollbars="none"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/translate_lang_picker_list"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+    </LinearLayout>
+
+    <include
+        android:id="@+id/strip_container"
+        layout="@layout/strip_container" />
+
+    <helium314.keyboard.latin.KeyboardWrapperView
+        android:id="@+id/keyboard_view_wrapper"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="2dp"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:layoutDirection="ltr" >
+
+        <helium314.keyboard.keyboard.MainKeyboardView
+            android:id="@+id/keyboard_view"
+            android:layoutDirection="ltr"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+        <ViewStub
+            android:id="@+id/emoji_palettes"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout="@layout/emoji_palettes_view" />
+        <ViewStub
+            android:id="@+id/clipboard_history"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout="@layout/clipboard_history_view" />
+
+        <ImageButton
+            android:id="@+id/btn_stop_one_handed_mode"
+            android:contentDescription="@string/label_stop_onehanded_mode_key"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            style="?attr/suggestionWordStyle" />
+
+        <ImageButton
+            android:id="@+id/btn_switch_one_handed_mode"
+            android:contentDescription="@string/label_switch_onehanded_key"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            style="?attr/suggestionWordStyle" />
+
+        <ImageButton
+            android:id="@+id/btn_resize_one_handed_mode"
+            android:contentDescription="@string/label_resize_onehanded_key"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            style="?attr/suggestionWordStyle" />
+
+        <ImageView
+            android:id="@+id/backgroundGatheringIndicator"
+            android:visibility="visible"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:src="@drawable/btn_keyboard_key_action_normal_lxx_base"
+            android:tint="#a00000"
+            android:layout_gravity="top"
+            />
+        <ImageView
+            android:id="@+id/resize_handle"
+            android:visibility="gone"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_gravity="bottom|end"
+            android:src="@drawable/ic_float_resize_corner" />
+    </helium314.keyboard.latin.KeyboardWrapperView>
+</LinearLayout>
