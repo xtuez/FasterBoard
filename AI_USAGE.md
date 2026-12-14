@@ -1,14 +1,31 @@
 # AI / LLM Usage
 
-AI / LLM usage for code and communication is not completely prohibited, but please don't.
-There are 2 main reasons:
-* **Time**: Generating large volumes of content with LLMs is simple, but reading and trying to understand it takes time.
-Generated text usually is needlessly verbose, and no one can tell which parts you actually care about and what was generated in addition.
-* **Respect**: When someone volunteers to work on your request, they want to deal with an actual human who reacts to feedback.
+FasterBoard is an open-source fork of HeliBoard that embraces transparent, AI-assisted development to accelerate UI/UX prototyping, physics simulations, and visual refinements.
 
-Effectively LLMs increase the maintainer workload when there already is too much to do, and it's no fun at all to deal with. _No fun_ may sound irrelevant, but in fact can be very destructive for a hobby project such as HeliBoard.
+## AI Models & Tools Used
 
-1. Communication must happen between humans. You may use AI for translations or similar, but not for generating comments.
-2. Contributions must be made with human interaction, i.e. AI generated PRs and issues are prohibited.
-3. Understand your contributions. AI assistance is acceptable and must be disclosed, but you still should be able to understand and explain the code yourself.
-4. Your contributions need to be compatible with the [project's license](LICENSE). This effectively means an LLM can only be trained on code compatible with GPL3.
+Development of FasterBoard has been assisted by:
+* **Gemini 4 Neon:** Used for architectural guidance, designing custom spring physics, building hardware-accelerated animations (such as Liquid Morphing, Staggered Zoom, and Faster Signature), troubleshooting Android WindowInsets and floating mode layouts, and drafting documentation.
+* **Android Studio AI Assistant:** Used alongside manual editing for quick code navigation, refactoring, and build troubleshooting.
+
+## How AI Is Used in This Project
+
+AI tools are used as a collaborative engineering partner rather than a blind code generator. Specifically, AI assists with:
+* Prototyping custom Canvas rendering, AGSL shaders, and Liquid Glass visual effects.
+* Tuning animation curves, spring damping ratios, and staggered row timings.
+* Diagnosing Android IME quirks, theme tinting issues, and layout edge cases.
+* Writing and refining repository documentation and release notes.
+
+## Human Review & Quality Control
+
+Every AI-assisted change in FasterBoard goes through manual inspection and real-device testing:
+* All code is reviewed, integrated, and compiled locally before being committed.
+* Visual polish, touch responsiveness, and animation feel are verified directly on physical Android hardware.
+* Core typing reliability, offline privacy, and zero-bloat principles inherited from upstream remain strictly preserved.
+
+## Guidelines for Contributors
+
+AI assistance is welcome for pull requests and issue reports, provided that:
+1. **You understand your changes:** You should be able to explain how your code works and respond to feedback directly.
+2. **You test your code:** Do not submit untested, raw AI-generated pull requests.
+3. **License compatibility:** All contributions must remain compatible with the project's **GNU General Public License v3.0 (GPL-3.0)**.
