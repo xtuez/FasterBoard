@@ -3,11 +3,27 @@
 package helium314.keyboard.latin.dictionary
 
 import android.content.Context
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
 import androidx.core.content.edit
 import helium314.keyboard.compat.locale
 import helium314.keyboard.latin.R
@@ -50,14 +66,26 @@ fun getDictionaryLocales(context: Context): MutableSet<Locale> {
 
 @Composable
 fun MissingDictionaryDialog(onDismissRequest: () -> Unit, locale: Locale) {
-    val prefs = LocalContext.current.prefs()
+    val context = LocalContext.current
+    val prefs = context.prefs()
     if (prefs.getBoolean(Settings.PREF_DONT_SHOW_MISSING_DICTIONARY_DIALOG, Defaults.PREF_DONT_SHOW_MISSING_DICTIONARY_DIALOG)) {
         onDismissRequest()
         return
     }
+    val scope = rememberCoroutineScope()
+    val knownDicts = remember(locale) { getKnownDictionariesForLocale(locale, context) }
+    val downloadCandidate = remember(knownDicts) {
+        knownDicts.firstOrNull { (name, url) -> name.startsWith("main:") && url.endsWith(".dict") && !url.contains("__experimental") }
+            ?: knownDicts.firstOrNull { (name, url) -> name.startsWith("main:") && url.endsWith(".dict") }
+            ?: knownDicts.firstOrNull { (_, url) -> url.endsWith(".dict") }
+    }
+    var isDownloading by remember { mutableStateOf(false) }
+    var statusText by remember { mutableStateOf<String?>(null) }
+
     val availableDicts = createDictionaryTextAnnotated(locale)
     val repositoryLink = stringResource(R.string.dictionary_link_text).withHtmlLink(Links.DICTIONARY_URL)
-    val dictUrl = "${Links.DICTIONARY_URL}${Links.DICTIONARY_DOWNLOAD_SUFFIX}dictionaries/main_$locale.dict"
+    val dictUrl = downloadCandidate?.second
+        ?: "${Links.DICTIONARY_URL}${Links.DICTIONARY_DOWNLOAD_SUFFIX}dictionaries/main_$locale.dict"
     val dictionaryLink = stringResource(R.string.dictionary_link_text).withHtmlLink(dictUrl)
     val message = stringResource(R.string.no_dictionary_message, repositoryLink, locale.toString(), dictionaryLink)
     var annotatedString = message.htmlToAnnotated()
@@ -65,11 +93,68 @@ fun MissingDictionaryDialog(onDismissRequest: () -> Unit, locale: Locale) {
         annotatedString += AnnotatedString("\n") + availableDicts
 
     ConfirmationDialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = { if (!isDownloading) onDismissRequest() },
         cancelButtonText = stringResource(R.string.dialog_close),
-        onConfirmed = { prefs.edit { putBoolean(Settings.PREF_DONT_SHOW_MISSING_DICTIONARY_DIALOG, true) } },
-        confirmButtonText = stringResource(R.string.no_dictionary_dont_show_again_button),
-        content = { Text(annotatedString) }
+        onConfirmed = {
+            if (downloadCandidate != null && !isDownloading) {
+                isDownloading = true
+                statusText = "Downloading ${locale.displayName}..."
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val cacheDir = DictionaryInfoUtils.getCacheDirectoryForLocale(locale, context)
+                                ?: error("Cache directory unavailable")
+                            val targetFile = File(cacheDir, DictionaryInfoUtils.MAIN_DICT_FILE_NAME)
+                            val conn = URL(downloadCandidate.second).openConnection() as HttpURLConnection
+                            conn.connectTimeout = 15000
+                            conn.readTimeout = 30000
+                            conn.instanceFollowRedirects = true
+                            conn.connect()
+                            if (conn.responseCode !in 200..299) {
+                                error("HTTP ${conn.responseCode}")
+                            }
+                            conn.inputStream.use { input ->
+                                targetFile.outputStream().use { output ->
+                                    input.copyTo(output)
+                                }
+                            }
+                            conn.disconnect()
+                            if (targetFile.length() == 0L) {
+                                targetFile.delete()
+                                error("Empty file")
+                            }
+                        }
+                    }
+                    isDownloading = false
+                    if (result.isSuccess) {
+                        onDismissRequest()
+                    } else {
+                        statusText = "Download failed: ${result.exceptionOrNull()?.message}"
+                    }
+                }
+            } else if (!isDownloading) {
+                prefs.edit { putBoolean(Settings.PREF_DONT_SHOW_MISSING_DICTIONARY_DIALOG, true) }
+                onDismissRequest()
+            }
+        },
+        confirmButtonText = if (downloadCandidate != null) {
+            if (isDownloading) "Downloading..." else "Download"
+        } else {
+            stringResource(R.string.no_dictionary_dont_show_again_button)
+        },
+        content = {
+            Column {
+                Text(annotatedString)
+                if (isDownloading) {
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator()
+                }
+                if (statusText != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(statusText!!)
+                }
+            }
+        }
     )
 }
 
