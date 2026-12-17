@@ -734,6 +734,7 @@ New dictionary:
     <string name="key_border_opacity">Key border opacity</string>
     <string name="glass_blur_radius">Background blur intensity</string>
     <string name="glass_fill_color">Background fill color</string>
+    <string name="glass_dark_contrast_apps">Dark background per app</string>
     <string name="glass_fill_opacity">Background fill opacity</string>
     <string name="glass_corner_radius">Keyboard corner radius</string>
     <string name="glass_highlight_settings">Highlight settings</string>
@@ -742,6 +743,8 @@ New dictionary:
     <string name="glass_highlight_blend_mode">Highlight blend mode</string>
     <string name="glass_highlight_color">Highlight color</string>
     <string name="glass_highlight_blur">Highlight blur</string>
+    <string name="glass_highlight_gradient_y">Gradient center Y</string>
+    <string name="glass_highlight_gradient_scale">Gradient scale</string>
     <string name="glass_fake_depth">Fake depth</string>
     <string name="glass_fake_depth_opacity">Fake depth opacity</string>
     <string name="glass_fake_depth_blur">Fake depth blurness</string>

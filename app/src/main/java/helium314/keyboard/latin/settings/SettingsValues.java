@@ -170,6 +170,8 @@ public class SettingsValues {
     public final String mGlassHighlightBlendMode;
     public final int mGlassHighlightColor;
     public final int mGlassHighlightBlur;
+    public final int mGlassHighlightGradientY;
+    public final int mGlassHighlightGradientScale;
     public final boolean mGlassFakeDepth;
     public final int mGlassFakeDepthOpacity;
     public final int mGlassFakeDepthBlur;
@@ -297,6 +299,8 @@ public class SettingsValues {
         mGlassHighlightBlendMode = prefs.getString(Settings.PREF_GLASS_HIGHLIGHT_BLEND_MODE, Defaults.PREF_GLASS_HIGHLIGHT_BLEND_MODE);
         mGlassHighlightColor = prefs.getInt(Settings.PREF_GLASS_HIGHLIGHT_COLOR, Defaults.PREF_GLASS_HIGHLIGHT_COLOR);
         mGlassHighlightBlur = readIntSafe(prefs, Settings.PREF_GLASS_HIGHLIGHT_BLUR, Defaults.PREF_GLASS_HIGHLIGHT_BLUR);
+        mGlassHighlightGradientY = readIntSafe(prefs, Settings.PREF_GLASS_HIGHLIGHT_GRADIENT_Y, Defaults.PREF_GLASS_HIGHLIGHT_GRADIENT_Y);
+        mGlassHighlightGradientScale = readIntSafe(prefs, Settings.PREF_GLASS_HIGHLIGHT_GRADIENT_SCALE, Defaults.PREF_GLASS_HIGHLIGHT_GRADIENT_SCALE);
         mGlassFakeDepth = prefs.getBoolean(Settings.PREF_GLASS_FAKE_DEPTH, Defaults.PREF_GLASS_FAKE_DEPTH);
         mGlassFakeDepthOpacity = readIntSafe(prefs, Settings.PREF_GLASS_FAKE_DEPTH_OPACITY, Defaults.PREF_GLASS_FAKE_DEPTH_OPACITY);
         mGlassFakeDepthBlur = readIntSafe(prefs, Settings.PREF_GLASS_FAKE_DEPTH_BLUR, Defaults.PREF_GLASS_FAKE_DEPTH_BLUR);

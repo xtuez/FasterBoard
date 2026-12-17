@@ -63,6 +63,7 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     public static final String PREF_KEY_BORDER_OPACITY = "key_border_opacity";
     public static final String PREF_GLASS_BLUR_RADIUS = "glass_blur_radius";
     public static final String PREF_GLASS_FILL_COLOR = "glass_fill_color";
+    public static final String PREF_GLASS_DARK_CONTRAST_APPS = "glass_dark_contrast_apps";
     public static final String PREF_GLASS_FILL_OPACITY = "glass_fill_opacity";
     public static final String PREF_GLASS_CORNER_RADIUS = "glass_corner_radius";
     public static final String PREF_GLASS_HIGHLIGHT_SIZE = "glass_highlight_size";
@@ -70,6 +71,8 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     public static final String PREF_GLASS_HIGHLIGHT_BLEND_MODE = "glass_highlight_blend_mode";
     public static final String PREF_GLASS_HIGHLIGHT_COLOR = "glass_highlight_color";
     public static final String PREF_GLASS_HIGHLIGHT_BLUR = "glass_highlight_blur";
+    public static final String PREF_GLASS_HIGHLIGHT_GRADIENT_Y = "glass_highlight_gradient_y";
+    public static final String PREF_GLASS_HIGHLIGHT_GRADIENT_SCALE = "glass_highlight_gradient_scale";
     public static final String PREF_GLASS_FAKE_DEPTH = "glass_fake_depth";
     public static final String PREF_GLASS_FAKE_DEPTH_OPACITY = "glass_fake_depth_opacity";
     public static final String PREF_GLASS_FAKE_DEPTH_BLUR = "glass_fake_depth_blur";

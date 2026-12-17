@@ -812,6 +812,7 @@ public class LatinIME extends InputMethodService implements
         }
 
         mKeyboardSwitcher.updateKeyboardTheme(mDisplayContext);
+        mKeyboardSwitcher.updateDarkContrastScrim(editorInfo != null ? editorInfo.packageName : null);
         MainKeyboardView mainKeyboardView = mKeyboardSwitcher.getMainKeyboardView();
         currentSettingsValues = mSettings.getCurrent(); // settingsValues may have been reloaded
 

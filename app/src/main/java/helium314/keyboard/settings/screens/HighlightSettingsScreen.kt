@@ -43,6 +43,8 @@ fun HighlightSettingsScreen(
         Settings.PREF_GLASS_HIGHLIGHT_BLEND_MODE,
         Settings.PREF_GLASS_HIGHLIGHT_SIZE,
         Settings.PREF_GLASS_HIGHLIGHT_BLUR,
+        Settings.PREF_GLASS_HIGHLIGHT_GRADIENT_Y,
+        Settings.PREF_GLASS_HIGHLIGHT_GRADIENT_SCALE,
         Settings.PREF_GLASS_FAKE_DEPTH,
         if (fakeDepthEnabled) Settings.PREF_GLASS_FAKE_DEPTH_OPACITY else null,
         if (fakeDepthEnabled) Settings.PREF_GLASS_FAKE_DEPTH_BLUR else null,
@@ -125,6 +127,26 @@ fun createHighlightSettings(context: Context) = listOf(
             range = 0f..24f,
             stepSize = 1,
             description = { "${it}dp" }
+        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+    },
+    Setting(context, Settings.PREF_GLASS_HIGHLIGHT_GRADIENT_Y, R.string.glass_highlight_gradient_y) { setting ->
+        SliderPreference(
+            name = setting.title,
+            key = setting.key,
+            default = Defaults.PREF_GLASS_HIGHLIGHT_GRADIENT_Y,
+            range = 5f..100f,
+            stepSize = 1,
+            description = { "${it.toInt()}%" }
+        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+    },
+    Setting(context, Settings.PREF_GLASS_HIGHLIGHT_GRADIENT_SCALE, R.string.glass_highlight_gradient_scale) { setting ->
+        SliderPreference(
+            name = setting.title,
+            key = setting.key,
+            default = Defaults.PREF_GLASS_HIGHLIGHT_GRADIENT_SCALE,
+            range = 10f..200f,
+            stepSize = 5,
+            description = { "${it.toInt()}%" }
         ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
     },
     Setting(context, Settings.PREF_GLASS_FAKE_DEPTH, R.string.glass_fake_depth) {

@@ -457,7 +457,22 @@ class KeyboardSwitcher private constructor() {
         inputView?.keyboardView?.onHideWindow()
     }
 
+    fun updateDarkContrastScrim(packageName: String?) {
+        val savedRaw = latinIME.prefs().getString(
+            Settings.PREF_GLASS_DARK_CONTRAST_APPS,
+            helium314.keyboard.latin.settings.Defaults.PREF_GLASS_DARK_CONTRAST_APPS
+        ).orEmpty()
+        val needsScrim = packageName != null && savedRaw
+            .split(",")
+            .any { pkg ->
+                val trimmed = pkg.trim()
+                trimmed.isNotEmpty() && (packageName == trimmed || packageName.startsWith(trimmed))
+            }
+        inputView?.root?.setNeedsDarkContrastScrim(needsScrim)
+    }
+
     fun onWindowShown() {
+        updateDarkContrastScrim(latinIME.currentInputEditorInfo?.packageName)
         if (Settings.getValues().mIsFloatingKeyboard)
             inputView?.let { FloatingKeyboardUtils.setFloating(it.root) }
         if (!isShowingEmojiPalettes && !isShowingClipboardHistory) {
@@ -1066,6 +1081,26 @@ class KeyboardSwitcher private constructor() {
     companion object {
         private val TAG = KeyboardSwitcher::class.java.simpleName
         private const val EXTENDED_TOUCHABLE_REGION_HEIGHT = 100
+        private val WHITE_BG_PACKAGES = setOf(
+            "com.shopeepay.id",               // Shopeepay
+            "com.ss.android.ugc.trill",       // TikTok Asia
+            "com.zhiliaoapp.musically",       // TikTok Global
+            "com.ss.android.ugc.aweme",       // Douyin / TikTok
+            "ovo.id",                         // OVO
+            "id.dana",                        // DANA
+            "com.gojek.app",                  // Gojek
+            "com.gojek.gopay",                // GoPay
+            "com.grabtaxi.passenger",         // Grab
+            "com.shopee.id",                  // Shopee
+            "com.tokopedia.tkpd",             // Tokopedia
+            "com.bca",                        // BCA mobile & myBCA
+            "id.bmri.livin",                  // Livin' by Mandiri
+            "id.co.bri.brimo",                // BRImo
+            "id.co.bankbkemobile.digitalbank",// SeaBank
+            "com.telkom.mwallet",             // LinkAja
+            "src.com.bni",                    // BNI Mobile
+            "id.bni.wondr"                    // wondr by BNI
+        )
 
         @SuppressLint("StaticFieldLeak") // todo: actually we would want the instance to go down with LatinIME
         private val instance = KeyboardSwitcher()

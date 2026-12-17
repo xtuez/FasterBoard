@@ -389,6 +389,7 @@ class LiquidGlassKeyRenderer(private val density: Float) {
         return true
     }
 
+    @JvmOverloads
     fun drawLiquidGlassKey(
         canvas: Canvas,
         keyRect: RectF,
@@ -399,7 +400,9 @@ class LiquidGlassKeyRenderer(private val density: Float) {
         isSquircle: Boolean,
         isPressed: Boolean,
         isFunctionalOrAction: Boolean,
-        tintColor: Int
+        tintColor: Int,
+        tlRadiusPx: Float = cornerRadiusPx,
+        trRadiusPx: Float = cornerRadiusPx
     ) {
         val bd = backdrop
         if (bd == null || !bd.isValid()) return
@@ -413,7 +416,7 @@ class LiquidGlassKeyRenderer(private val density: Float) {
 
         tempPath.reset()
         if (isSquircle) {
-            SquircleKeyDrawable.buildSquirclePath(tempPath, keyRect.left, keyRect.top + 1.2f * density, keyRect.right, keyRect.bottom + 1.2f * density, cornerRadiusPx, SquircleKeyDrawable.DEFAULT_SMOOTHING)
+            SquircleKeyDrawable.buildSquirclePath(tempPath, keyRect.left, keyRect.top + 1.2f * density, keyRect.right, keyRect.bottom + 1.2f * density, tlRadiusPx, trRadiusPx, cornerRadiusPx, cornerRadiusPx, SquircleKeyDrawable.DEFAULT_SMOOTHING)
         } else {
             tempPath.addRoundRect(keyRect.left, keyRect.top + 1.2f * density, keyRect.right, keyRect.bottom + 1.2f * density, cornerRadiusPx, cornerRadiusPx, Path.Direction.CW)
         }
@@ -422,7 +425,7 @@ class LiquidGlassKeyRenderer(private val density: Float) {
         // 2. Draw Key Body
         tempPath.reset()
         if (isSquircle) {
-            SquircleKeyDrawable.buildSquirclePath(tempPath, keyRect.left, keyRect.top, keyRect.right, keyRect.bottom, cornerRadiusPx, SquircleKeyDrawable.DEFAULT_SMOOTHING)
+            SquircleKeyDrawable.buildSquirclePath(tempPath, keyRect.left, keyRect.top, keyRect.right, keyRect.bottom, tlRadiusPx, trRadiusPx, cornerRadiusPx, cornerRadiusPx, SquircleKeyDrawable.DEFAULT_SMOOTHING)
         } else {
             tempPath.addRoundRect(keyRect.left, keyRect.top, keyRect.right, keyRect.bottom, cornerRadiusPx, cornerRadiusPx, Path.Direction.CW)
         }

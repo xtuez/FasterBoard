@@ -92,7 +92,7 @@ public class KeyboardView extends View {
     /** Flag for whether the key hints should be displayed */
     private boolean mShowsHints;
     /** Scale for downscaling icons and fixed size backgrounds if keyboard height is set below 80% */
-    protected float mIconScaleFactor;
+    protected float mIconScaleFactor = 1f;
     /** The canvas for the above mutable keyboard bitmap */
     @NonNull
     private final Canvas mOffscreenCanvas = new Canvas();
@@ -110,6 +110,11 @@ public class KeyboardView extends View {
     protected float mWallpaperGlassOffsetY = 0f;
     private boolean mSuppressSpacebarDraw = false;
     protected boolean mSuppressKeyBackgroundDraw = false;
+    @Nullable
+    private Key mTopLeftCornerKey = null;
+    @Nullable
+    private Key mTopRightCornerKey = null;
+    private boolean mUseConcentricTopCorners = false;
 
     public void setSuppressKeyBackgroundDraw(boolean suppress) {
         if (mSuppressKeyBackgroundDraw != suppress) {
@@ -259,6 +264,30 @@ public class KeyboardView extends View {
         }
 
         mKeyboard = keyboard;
+        mTopLeftCornerKey = null;
+        mTopRightCornerKey = null;
+        int minKeyY = Integer.MAX_VALUE;
+        for (final Key k : keyboard.getSortedKeys()) {
+            if (!k.isSpacer() && k.getY() < minKeyY) {
+                minKeyY = k.getY();
+            }
+        }
+        int minKeyX = Integer.MAX_VALUE;
+        int maxKeyRight = Integer.MIN_VALUE;
+        for (final Key k : keyboard.getSortedKeys()) {
+            if (k.isSpacer()) continue;
+            if (Math.abs(k.getY() - minKeyY) <= Math.max(4, k.getHeight() / 3)) {
+                if (k.getDrawX() < minKeyX) {
+                    minKeyX = k.getDrawX();
+                    mTopLeftCornerKey = k;
+                }
+                int right = k.getDrawX() + k.getDrawWidth();
+                if (right > maxKeyRight) {
+                    maxKeyRight = right;
+                    mTopRightCornerKey = k;
+                }
+            }
+        }
         mKeyScaleForText = (float) Math.sqrt(1 / Settings.getValues().mKeyboardHeightScale);
         int scale = Math.min(2 * keyboard.mMostCommonKeyWidth, keyboard.mMostCommonKeyHeight - keyboard.mVerticalGap);
         int scaledKeySize = (int) (scale * mKeyScaleForText);
@@ -361,15 +390,33 @@ public class KeyboardView extends View {
         }
     }
 
+    protected void syncDrawState() {
+        boolean hasTopBar = false;
+        final View rootView = getRootView();
+        if (rootView != null) {
+            final View strip = rootView.findViewById(R.id.strip_container);
+            final View translateBar = rootView.findViewById(R.id.translate_bar_container);
+            hasTopBar = (strip != null && strip.getVisibility() == View.VISIBLE && strip.getHeight() > 0)
+                    || (translateBar != null && translateBar.getVisibility() == View.VISIBLE && translateBar.getHeight() > 0);
+        }
+        mUseConcentricTopCorners = !hasTopBar
+                && !Settings.getValues().mIsFloatingKeyboard
+                && !(this instanceof PopupKeysKeyboardView)
+                && !(this instanceof MoreSuggestionsView)
+                && !(this instanceof EmojiPageKeyboardView);
+
+        mShowsHints = Settings.getValues().mShowsHints;
+        final float scale = Settings.getValues().mKeyboardHeightScale;
+        mIconScaleFactor = scale < 0.8f ? scale + 0.2f : 1f;
+    }
+
     private void onDrawKeyboard(@NonNull final Canvas canvas) {
         final Keyboard keyboard = getKeyboard();
         if (keyboard == null) {
             return;
         }
 
-        mShowsHints = Settings.getValues().mShowsHints;
-        final float scale = Settings.getValues().mKeyboardHeightScale;
-        mIconScaleFactor = scale < 0.8f ? scale + 0.2f : 1f;
+        syncDrawState();
         final Paint paint = mPaint;
         final Drawable background = getBackground();
         // Calculate clip region and set.
@@ -472,25 +519,101 @@ public class KeyboardView extends View {
             boolean isFuncOrAction = key.hasFunctionalBackground() || key.hasActionKeyBackground();
             int tintColor = mColors.get(ColorType.KEY_BACKGROUND);
 
+            float tlRadius = cornerRadius;
+            float trRadius = cornerRadius;
+            if (isConcentricTopLeftKey(key) || isConcentricTopRightKey(key)) {
+                float concentricR = getConcentricTopCornerRadiusPx();
+                if (isConcentricTopLeftKey(key)) tlRadius = concentricR;
+                if (isConcentricTopRightKey(key)) trRadius = concentricR;
+            }
+
             mLiquidGlassRenderer.drawLiquidGlassKey(
                 canvas, keyRect, keyOriginX + mCurrentKeyAnimOffsetX, keyOriginY + mCurrentKeyAnimOffsetY, mCurrentKeyAnimScale, cornerRadius,
                 mColors.getThemeStyle().equals(STYLE_ROUNDED) || mColors.getThemeStyle().equals(helium314.keyboard.keyboard.KeyboardTheme.STYLE_SQUIRCLE),
-                key.isPressed(), isFuncOrAction, tintColor
+                key.isPressed(), isFuncOrAction, tintColor, tlRadius, trRadius
             );
             return;
         }
 
-        Drawable drawBg = getCachedSizedBackground(key, background, bgWidth, bgHeight);
+        int cornerMask = 0;
+        if (isConcentricTopLeftKey(key)) cornerMask |= 1;
+        if (isConcentricTopRightKey(key)) cornerMask |= 2;
+        float concentricRadiusPx = cornerMask != 0 ? getConcentricTopCornerRadiusPx() : -1f;
+
+        Drawable drawBg = getCachedSizedBackground(key, background, bgWidth, bgHeight, cornerMask, concentricRadiusPx);
+        boolean resetTemplateCorner = false;
         if (drawBg == background) {
+            if (cornerMask != 0) {
+                applyTopCornerRadiusOverrides(drawBg,
+                        (cornerMask & 1) != 0 ? concentricRadiusPx : -1f,
+                        (cornerMask & 2) != 0 ? concentricRadiusPx : -1f);
+                resetTemplateCorner = true;
+            }
             drawBg.setBounds(0, 0, bgWidth, bgHeight);
             drawBg.jumpToCurrentState();
         }
         canvas.translate(bgX, bgY);
         drawBg.draw(canvas);
         canvas.translate(-bgX, -bgY);
+        if (resetTemplateCorner) {
+            applyTopCornerRadiusOverrides(drawBg, -1f, -1f);
+        }
     }
 
-    private Drawable getCachedSizedBackground(@NonNull final Key key, @NonNull Drawable template, int bgWidth, int bgHeight) {
+    protected boolean isConcentricTopLeftKey(@Nullable final Key key) {
+        if (!mUseConcentricTopCorners || key == null || mTopLeftCornerKey == null) return false;
+        return key == mTopLeftCornerKey
+                || (Math.abs(key.getDrawX() - mTopLeftCornerKey.getDrawX()) <= 6
+                && Math.abs(key.getY() - mTopLeftCornerKey.getY()) <= 6);
+    }
+
+    protected boolean isConcentricTopRightKey(@Nullable final Key key) {
+        if (!mUseConcentricTopCorners || key == null || mTopRightCornerKey == null) return false;
+        int targetRight = mTopRightCornerKey.getDrawX() + mTopRightCornerKey.getDrawWidth();
+        int keyRight = key.getDrawX() + key.getDrawWidth();
+        return key == mTopRightCornerKey
+                || (Math.abs(keyRight - targetRight) <= 6
+                && Math.abs(key.getY() - mTopRightCornerKey.getY()) <= 6);
+    }
+
+    protected float getConcentricTopCornerRadiusPx() {
+        float density = getResources().getDisplayMetrics().density;
+        float frameRadiusPx = Settings.getValues().mGlassCornerRadius * density;
+        float defaultKeyRadiusPx = helium314.keyboard.latin.common.SquircleKeyDrawable.DEFAULT_CORNER_RADIUS_DP * density;
+        float target = defaultKeyRadiusPx + Math.max(0f, frameRadiusPx - defaultKeyRadiusPx) * 0.28f;
+        return Math.min(target, 19.5f * density);
+    }
+
+    private float getTopRightCornerHintInsetPx() {
+        if (!mUseConcentricTopCorners) return 0f;
+        float density = getResources().getDisplayMetrics().density;
+        float defaultKeyRadiusPx = helium314.keyboard.latin.common.SquircleKeyDrawable.DEFAULT_CORNER_RADIUS_DP * density;
+        return Math.max(0f, (getConcentricTopCornerRadiusPx() - defaultKeyRadiusPx) * 0.22f);
+    }
+
+    private static void applyTopCornerRadiusOverrides(@Nullable Drawable d, float tlPx, float trPx) {
+        if (d == null) return;
+        if (d instanceof helium314.keyboard.latin.common.SquircleKeyDrawable sq) {
+            sq.setTopCornerRadiusOverrides(tlPx, trPx);
+            return;
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M
+                && d instanceof android.graphics.drawable.DrawableWrapper wrapper) {
+            applyTopCornerRadiusOverrides(wrapper.getDrawable(), tlPx, trPx);
+            return;
+        }
+        if (d instanceof android.graphics.drawable.LayerDrawable layer) {
+            for (int i = 0; i < layer.getNumberOfLayers(); i++) {
+                applyTopCornerRadiusOverrides(layer.getDrawable(i), tlPx, trPx);
+            }
+            return;
+        }
+        if (d instanceof android.graphics.drawable.DrawableContainer container) {
+            applyTopCornerRadiusOverrides(container.getCurrent(), tlPx, trPx);
+        }
+    }
+
+    private Drawable getCachedSizedBackground(@NonNull final Key key, @NonNull Drawable template, int bgWidth, int bgHeight, int cornerMask, float concentricRadiusPx) {
         if (key.isPressed() || key.isLocked() || key.getBackgroundType() == Key.BACKGROUND_TYPE_EMPTY) {
             return template;
         }
@@ -510,7 +633,8 @@ public class KeyboardView extends View {
             colorType = ColorType.KEY_BACKGROUND;
         }
 
-        long cacheKey = (((long) colorType.ordinal()) << 40)
+        long cacheKey = (((long) cornerMask) << 48)
+                | (((long) colorType.ordinal()) << 40)
                 | (((long) (bgWidth & 0xFFFF)) << 16)
                 | ((long) (bgHeight & 0xFFFF));
 
@@ -520,6 +644,11 @@ public class KeyboardView extends View {
             mColors.setColor(cached, colorType);
             cached.setAlpha(template.getAlpha());
             cached.setState(new int[] { android.R.attr.state_enabled });
+            if (cornerMask != 0) {
+                applyTopCornerRadiusOverrides(cached,
+                        (cornerMask & 1) != 0 ? concentricRadiusPx : -1f,
+                        (cornerMask & 2) != 0 ? concentricRadiusPx : -1f);
+            }
             cached.setBounds(0, 0, bgWidth, bgHeight);
             cached.jumpToCurrentState();
             mSizedKeyBgCache.put(cacheKey, cached);
@@ -647,8 +776,9 @@ public class KeyboardView extends View {
                 // The hint letter is placed at top-right corner of the key. Used mainly on phone.
                 final float hintDigitWidth = TypefaceUtils.getReferenceDigitWidth(paint);
                 final float hintLabelWidth = TypefaceUtils.getStringWidth(hintLabel, paint);
-                final float insetRight = 4.5f * density;
-                final float insetTop = 3.5f * density;
+                final float cornerHintInset = isConcentricTopRightKey(key) ? getTopRightCornerHintInsetPx() : 0f;
+                final float insetRight = 4.5f * density + cornerHintInset;
+                final float insetTop = 3.5f * density + cornerHintInset;
                 hintBaseline = -paint.ascent() + insetTop;
                 hintX = isFunctionalKeyAndRoundedStyle
                         ? keyWidth - hintBaseline

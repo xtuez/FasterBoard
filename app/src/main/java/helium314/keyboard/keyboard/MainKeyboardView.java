@@ -2145,6 +2145,7 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
 
     @Override
     protected void onDraw(@NonNull final Canvas canvas) {
+        syncDrawState();
         if (mIsShiftRippleActive && mShiftRippleProgress < 1f && !mIsInlinePopupActive
                 && !mIsStaggeredZoomActive && mLayoutAnimProgress >= 1f && getKeyboard() != null) {
             final float t = mShiftRippleProgress;
@@ -2460,9 +2461,11 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
 
                             mTempMorphRect.set(left, top, right, bottom);
                             if (helium314.keyboard.keyboard.KeyboardTheme.STYLE_SQUIRCLE.equals(helium314.keyboard.latin.settings.Settings.getValues().mColors.getThemeStyle())) {
+                                float tlR = (isConcentricTopLeftKey(pair.targetKey) || isConcentricTopLeftKey(pair.oldKey)) ? getConcentricTopCornerRadiusPx() : r;
+                                float trR = (isConcentricTopRightKey(pair.targetKey) || isConcentricTopRightKey(pair.oldKey)) ? getConcentricTopCornerRadiusPx() : r;
                                 helium314.keyboard.latin.common.SquircleKeyDrawable.buildSquirclePath(mTempMorphPath,
                                         mTempMorphRect.left, mTempMorphRect.top, mTempMorphRect.right, mTempMorphRect.bottom,
-                                        r, helium314.keyboard.latin.common.SquircleKeyDrawable.DEFAULT_SMOOTHING);
+                                        tlR, trR, r, r, helium314.keyboard.latin.common.SquircleKeyDrawable.DEFAULT_SMOOTHING);
                                 canvas.drawPath(mTempMorphPath, mMorphShapePaint);
                             } else {
                                 canvas.drawRoundRect(mTempMorphRect, r, r, mMorphShapePaint);
@@ -2530,9 +2533,11 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
 
                                 mTempMorphRect.set(left, top, right, bottom);
                                 if (helium314.keyboard.keyboard.KeyboardTheme.STYLE_SQUIRCLE.equals(helium314.keyboard.latin.settings.Settings.getValues().mColors.getThemeStyle())) {
+                                    float tlR = (isConcentricTopLeftKey(pair.targetKey) || isConcentricTopLeftKey(pair.oldKey)) ? getConcentricTopCornerRadiusPx() : r;
+                                    float trR = (isConcentricTopRightKey(pair.targetKey) || isConcentricTopRightKey(pair.oldKey)) ? getConcentricTopCornerRadiusPx() : r;
                                     helium314.keyboard.latin.common.SquircleKeyDrawable.buildSquirclePath(mTempMorphPath,
                                             mTempMorphRect.left, mTempMorphRect.top, mTempMorphRect.right, mTempMorphRect.bottom,
-                                            r, helium314.keyboard.latin.common.SquircleKeyDrawable.DEFAULT_SMOOTHING);
+                                            tlR, trR, r, r, helium314.keyboard.latin.common.SquircleKeyDrawable.DEFAULT_SMOOTHING);
                                     rc.drawPath(mTempMorphPath, mMorphShapePaint);
                                 } else {
                                     rc.drawRoundRect(mTempMorphRect, r, r, mMorphShapePaint);
