@@ -128,7 +128,6 @@ fun AppearanceScreen(
             Settings.PREF_KEY_BORDER_OPACITY else null,
         Settings.PREF_GLASS_BLUR_RADIUS,
         Settings.PREF_GLASS_FILL_COLOR,
-        Settings.PREF_GLASS_DARK_CONTRAST_APPS,
         Settings.PREF_GLASS_FILL_OPACITY,
         Settings.PREF_GLASS_CORNER_RADIUS,
         SettingsWithoutKey.HIGHLIGHT_SETTINGS,
@@ -318,122 +317,6 @@ fun createAppearanceSettings(context: Context) = listOf(
                     prefs.edit { putInt(setting.key, it) }
                     showDialog = false
                     KeyboardSwitcher.getInstance().setThemeNeedsReload()
-                }
-            )
-        }
-    },
-    Setting(context, Settings.PREF_GLASS_DARK_CONTRAST_APPS, R.string.glass_dark_contrast_apps) { setting ->
-        val ctx = LocalContext.current
-        val prefs = ctx.prefs()
-        val b = (ctx.getActivity() as? SettingsActivity)?.prefChanged?.collectAsState()
-        if ((b?.value ?: 0) < 0)
-            Log.v("irrelevant", "recompose trigger")
-        val savedRaw = prefs.getString(setting.key, Defaults.PREF_GLASS_DARK_CONTRAST_APPS).orEmpty()
-        val savedSet = remember(savedRaw) {
-            savedRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-        }
-        var showDialog by rememberSaveable { mutableStateOf(false) }
-
-        Preference(
-            name = setting.title,
-            description = "${savedSet.size} apps selected",
-            onClick = { showDialog = true }
-        )
-
-        if (showDialog) {
-            data class AppEntry(val packageName: String, val label: String, val icon: androidx.compose.ui.graphics.ImageBitmap?)
-            var searchQuery by remember { mutableStateOf("") }
-            var selectedApps by remember(savedSet) { mutableStateOf(savedSet) }
-
-            val installedApps = remember {
-                val pm = ctx.packageManager
-                val intent = android.content.Intent(android.content.Intent.ACTION_MAIN, null).apply {
-                    addCategory(android.content.Intent.CATEGORY_LAUNCHER)
-                }
-                pm.queryIntentActivities(intent, 0)
-                    .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
-                    .distinctBy { it.first }
-                    .map { (pkg, label) ->
-                        val bmp = runCatching {
-                            pm.getApplicationIcon(pkg).toBitmap(72, 72).asImageBitmap()
-                        }.getOrNull()
-                        AppEntry(pkg, label, bmp)
-                    }
-                    .sortedWith(compareByDescending<AppEntry> { it.packageName in savedSet }.thenBy { it.label.lowercase() })
-            }
-
-            val filteredApps = remember(searchQuery, installedApps) {
-                val q = searchQuery.trim().lowercase()
-                if (q.isEmpty()) installedApps
-                else installedApps.filter { it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
-            }
-
-            ThreeButtonAlertDialog(
-                onDismissRequest = { showDialog = false },
-                onConfirmed = {
-                    prefs.edit { putString(setting.key, selectedApps.joinToString(",")) }
-                    showDialog = false
-                },
-                title = { Text(setting.title) },
-                content = {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        androidx.compose.material3.OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text("Search apps...") },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp)
-                        )
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(360.dp)
-                        ) {
-                            items(filteredApps, key = { it.packageName }) { app ->
-                                val isChecked = app.packageName in selectedApps
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            selectedApps = if (isChecked) selectedApps - app.packageName else selectedApps + app.packageName
-                                        }
-                                        .padding(vertical = 6.dp, horizontal = 4.dp)
-                                ) {
-                                    if (app.icon != null) {
-                                        Image(
-                                            bitmap = app.icon,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(32.dp)
-                                        )
-                                    } else {
-                                        Box(modifier = Modifier.size(32.dp))
-                                    }
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .padding(horizontal = 10.dp)
-                                    ) {
-                                        Text(app.label, maxLines = 1)
-                                        Text(
-                                            app.packageName,
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1
-                                        )
-                                    }
-                                    androidx.compose.material3.Checkbox(
-                                        checked = isChecked,
-                                        onCheckedChange = { checked ->
-                                            selectedApps = if (checked) selectedApps + app.packageName else selectedApps - app.packageName
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             )
         }

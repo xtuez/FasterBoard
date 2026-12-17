@@ -139,9 +139,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         val toolbarHeight = min(toolbarExpandKey.layoutParams.height, resources.getDimension(R.dimen.config_suggestions_strip_height).toInt())
         toolbarExpandKey.layoutParams.height = toolbarHeight
         toolbarExpandKey.layoutParams.width = toolbarHeight // we want it square
-        // transparent background for Liquid Glass
-        colors.setColor(toolbarExpandKey, ColorType.TOOL_BAR_EXPAND_KEY)
-        colors.setColor(toolbarExpandKey.background, ColorType.TOOL_BAR_EXPAND_KEY_BACKGROUND)
+        // samakan style tombol panah dengan pill toolbar agar ikon terlihat jelas
+        toolbarExpandKey.imageTintList = android.content.res.ColorStateList.valueOf(colors.get(ColorType.TOOL_BAR_KEY))
+        toolbarExpandKey.background = createToolbarPillDrawable(colors)
 
         // background indicator for pinned keys
         val color = colors.get(ColorType.TOOL_BAR_KEY_ENABLED_BACKGROUND) or -0x1000000 // ignore alpha (in Java this is more readable 0xFF000000)
@@ -150,7 +150,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         enabledToolKeyBackground.gradientRadius = resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_height) / 2.1f
 
         val mToolbarMode = if (isGone) ToolbarMode.HIDDEN else Settings.getValues().mToolbarMode
-        if (mToolbarMode == ToolbarMode.TOOLBAR_KEYS) {
+        if (mToolbarMode != ToolbarMode.HIDDEN) {
             setToolbarVisibility(true)
         }
 
@@ -165,15 +165,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             setupKey(button, colors, isToolbarPill = true)
             toolbar.addView(button)
         }
-        for (pinnedKey in getPinnedToolbarKeys(context.prefs())) {
-            val button = createToolbarKey(context, pinnedKey)
-            button.layoutParams = LinearLayout.LayoutParams(toolbarKeyLayoutParams)
-            setupKey(button, colors, isToolbarPill = false)
-            pinnedKeys.addView(button)
-            val pinnedKeyInToolbar = toolbar.findViewWithTag<View>(pinnedKey)
-            if (pinnedKeyInToolbar != null && Settings.getValues().mQuickPinToolbarKeys)
-                pinnedKeyInToolbar.background = enabledToolKeyBackground
-        }
+        pinnedKeys.isGone = true
 
         updateKeys()
     }
@@ -247,7 +239,26 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         startIndexOfMoreSuggestions = layoutHelper.layoutAndReturnStartIndexOfMoreSuggestions(
             context, suggestedWords, suggestionsStrip, this
         )
+        val colors = Settings.getValues().mColors
+        val pillMarginPx = 3.dpToPx(resources)
+        for (wordView in wordViews) {
+            if (wordView.parent === suggestionsStrip && !TextUtils.isEmpty(wordView.text)) {
+                wordView.background = createToolbarPillDrawable(colors)
+                (wordView.layoutParams as? LinearLayout.LayoutParams)?.apply {
+                    marginStart = pillMarginPx
+                    marginEnd = pillMarginPx
+                }
+            } else {
+                wordView.setBackgroundColor(Color.TRANSPARENT)
+            }
+        }
         isExternalSuggestionVisible = false
+        val toolbarMode = Settings.getValues().mToolbarMode
+        if (toolbarMode == ToolbarMode.TOOLBAR_KEYS) {
+            setToolbarVisibility(true)
+        } else if (toolbarMode == ToolbarMode.SUGGESTION_STRIP || toolbarMode == ToolbarMode.EXPANDABLE) {
+            setToolbarVisibility(suggestions.isEmpty())
+        }
         updateKeys()
     }
 
@@ -274,7 +285,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             suggestionsStrip.addView(view)
         }
 
-        if (Settings.getValues().mAutoHideToolbar) setToolbarVisibility(false)
+        setToolbarVisibility(false)
     }
 
     fun setMoreSuggestionsHeight(remainingHeight: Int) {

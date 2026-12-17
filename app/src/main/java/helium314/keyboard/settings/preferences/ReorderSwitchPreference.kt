@@ -7,6 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -25,7 +26,7 @@ import helium314.keyboard.settings.dialogs.ReorderDialog
 import helium314.keyboard.settings.GetIconOrEmpty
 
 @Composable
-fun ReorderSwitchPreference(setting: Setting, default: String) {
+fun ReorderSwitchPreference(setting: Setting, default: String, maxEnabled: Int = Int.MAX_VALUE) {
     var showDialog by rememberSaveable { mutableStateOf(false) }
     Preference(
         name = setting.title,
@@ -35,10 +36,13 @@ fun ReorderSwitchPreference(setting: Setting, default: String) {
     if (showDialog) {
         val ctx = LocalContext.current
         val prefs = ctx.prefs()
-        val items = prefs.getString(setting.key, default)!!.split(Separators.ENTRY).map {
-            val both = it.split(Separators.KV)
-            KeyAndState(both.first(), both.last().toBoolean())
+        val items = remember(setting.key, default) {
+            prefs.getString(setting.key, default)!!.split(Separators.ENTRY).map {
+                val both = it.split(Separators.KV)
+                KeyAndState(both.first(), both.last().toBoolean())
+            }
         }
+        var enabledCount by remember(items) { mutableStateOf(items.count { it.state }) }
         ReorderDialog(
             onConfirmed = { reorderedItems ->
                 val value = reorderedItems.joinToString(Separators.ENTRY) { it.name + Separators.KV + it.state }
@@ -60,7 +64,13 @@ fun ReorderSwitchPreference(setting: Setting, default: String) {
                     Text(actualText, Modifier.weight(1f))
                     Switch(
                         checked = checked,
-                        onCheckedChange = { item.state = it; checked = it }
+                        enabled = checked || enabledCount < maxEnabled,
+                        onCheckedChange = {
+                            if (it && enabledCount >= maxEnabled) return@Switch
+                            item.state = it
+                            checked = it
+                            enabledCount = items.count { entry -> entry.state }
+                        }
                     )
                 }
             },

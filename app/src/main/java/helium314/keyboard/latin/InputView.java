@@ -30,14 +30,6 @@ import kotlin.Unit;
 public final class InputView extends FrameLayout {
     private final Rect mInputViewRect = new Rect();
     private MainKeyboardView mMainKeyboardView;
-    private boolean mNeedsDarkContrastScrim = false;
-
-    public void setNeedsDarkContrastScrim(final boolean needsScrim) {
-        if (mNeedsDarkContrastScrim != needsScrim) {
-            mNeedsDarkContrastScrim = needsScrim;
-            updateLiquidGlassAppearance();
-        }
-    }
     private KeyboardTopPaddingForwarder mKeyboardTopPaddingForwarder;
     private MoreSuggestionsViewCanceler mMoreSuggestionsViewCanceler;
     private MotionEventForwarder<?, ?> mActiveForwarder;
@@ -399,10 +391,8 @@ public final class InputView extends FrameLayout {
         int fillAlpha = (int) (settings.mGlassFillOpacity * 255f / 100f);
         int highlightAlpha = (int) (settings.mGlassHighlightOpacity * 255f / 100f);
         int fillColor = android.graphics.Color.argb(fillAlpha, android.graphics.Color.red(settings.mGlassFillColor), android.graphics.Color.green(settings.mGlassFillColor), android.graphics.Color.blue(settings.mGlassFillColor));
-        if (mNeedsDarkContrastScrim) {
-            int scrimColor = android.graphics.Color.argb(145, 0, 0, 0);
-            fillColor = androidx.core.graphics.ColorUtils.compositeColors(fillColor, scrimColor);
-        }
+        int baseScrimColor = android.graphics.Color.argb(90, 0, 0, 0);
+        fillColor = androidx.core.graphics.ColorUtils.compositeColors(fillColor, baseScrimColor);
         int highlightColor = android.graphics.Color.argb(highlightAlpha, android.graphics.Color.red(settings.mGlassHighlightColor), android.graphics.Color.green(settings.mGlassHighlightColor), android.graphics.Color.blue(settings.mGlassHighlightColor));
 
         float fakeDepthBlurPx = android.util.TypedValue.applyDimension(

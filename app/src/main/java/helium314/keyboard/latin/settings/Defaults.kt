@@ -169,11 +169,6 @@ object Defaults {
     const val PREF_ENABLE_CLIPBOARD_HISTORY = true
     const val PREF_GLASS_BLUR_RADIUS = 25
     const val PREF_GLASS_FILL_COLOR = 0xFF818181.toInt()
-    const val PREF_GLASS_DARK_CONTRAST_APPS =
-        "com.ss.android.ugc.trill,com.zhiliaoapp.musically,com.ss.android.ugc.aweme," +
-        "ovo.id,id.dana,com.gojek.app,com.gojek.gopay,com.grabtaxi.passenger," +
-        "com.shopee.id,com.tokopedia.tkpd,com.bca,id.bmri.livin,id.co.bri.brimo," +
-        "id.co.bankbkemobile.digitalbank,com.telkom.mwallet,src.com.bni,id.bni.wondr"
     const val PREF_GLASS_FILL_OPACITY = 29
     const val PREF_GLASS_CORNER_RADIUS = 35
     const val PREF_GLASS_HIGHLIGHT_SIZE = 0

@@ -63,7 +63,6 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     public static final String PREF_KEY_BORDER_OPACITY = "key_border_opacity";
     public static final String PREF_GLASS_BLUR_RADIUS = "glass_blur_radius";
     public static final String PREF_GLASS_FILL_COLOR = "glass_fill_color";
-    public static final String PREF_GLASS_DARK_CONTRAST_APPS = "glass_dark_contrast_apps";
     public static final String PREF_GLASS_FILL_OPACITY = "glass_fill_opacity";
     public static final String PREF_GLASS_CORNER_RADIUS = "glass_corner_radius";
     public static final String PREF_GLASS_HIGHLIGHT_SIZE = "glass_highlight_size";
