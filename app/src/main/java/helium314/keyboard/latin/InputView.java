@@ -33,6 +33,11 @@ public final class InputView extends FrameLayout {
     private KeyboardTopPaddingForwarder mKeyboardTopPaddingForwarder;
     private MoreSuggestionsViewCanceler mMoreSuggestionsViewCanceler;
     private MotionEventForwarder<?, ?> mActiveForwarder;
+    private boolean mIsPreviewMode = false;
+
+    public void setPreviewMode(final boolean isPreviewMode) {
+        mIsPreviewMode = isPreviewMode;
+    }
 
     private static final class PasteCharParticle {
         final String text;
@@ -366,6 +371,7 @@ public final class InputView extends FrameLayout {
 
     private Unit onNextLayout(View v) {
         updateLiquidGlassAppearance();
+        if (mIsPreviewMode) return null;
 
         // Work around inset application being unreliable
         requestApplyInsets();
@@ -621,7 +627,7 @@ public final class InputView extends FrameLayout {
 
         float bottomPaddingScale = Settings.getValues().mBottomPaddingScale;
         int negativePaddingPx = 0;
-        if (bottomPaddingScale < 0 && !isFloating) {
+        if (!mIsPreviewMode && bottomPaddingScale < 0 && !isFloating) {
             float maxDownwardOffset = 48f * getResources().getDisplayMetrics().density;
             negativePaddingPx = (int) (-bottomPaddingScale * maxDownwardOffset);
         }
@@ -642,7 +648,7 @@ public final class InputView extends FrameLayout {
                 wrapper.setPadding(0, topPadPx, 0, wrapper.getPaddingBottom());
             }
             if (keyboardView != null) {
-                keyboardView.setFitsSystemWindows(true);
+                keyboardView.setFitsSystemWindows(!mIsPreviewMode);
             }
         } else if (isFloating) {
             int pad4dp = (int) android.util.TypedValue.applyDimension(
@@ -699,17 +705,21 @@ public final class InputView extends FrameLayout {
             mainKeyboardFrame.requestLayout();
         }
 
-        setImeNavBarVisible(false);
-        post(() -> {
+        if (!mIsPreviewMode) {
             setImeNavBarVisible(false);
-            helium314.keyboard.latin.utils.LiquidGlassBackgroundKt.updateWindowBlurMaskForFloating(this);
-        });
+            post(() -> {
+                setImeNavBarVisible(false);
+                helium314.keyboard.latin.utils.LiquidGlassBackgroundKt.updateWindowBlurMaskForFloating(this);
+            });
+        }
     }
 
     @Override
     public android.view.WindowInsets onApplyWindowInsets(android.view.WindowInsets insets) {
         android.view.WindowInsets result = super.onApplyWindowInsets(insets);
-        post(() -> setImeNavBarVisible(false));
+        if (!mIsPreviewMode) {
+            post(() -> setImeNavBarVisible(false));
+        }
         return result;
     }
 

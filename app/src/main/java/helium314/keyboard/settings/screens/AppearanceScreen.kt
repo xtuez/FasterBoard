@@ -102,6 +102,20 @@ import androidx.core.content.edit
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.FoldableUtils
 import helium314.keyboard.settings.dialogs.ThreeButtonAlertDialog
+import androidx.compose.runtime.key
+import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.text.font.FontWeight
+
+enum class PreviewAnimType {
+    ENTRANCE_NONE, ENTRANCE_STAGGERED, ENTRANCE_FLYME_ALIVE, SWITCH_NONE, SWITCH_MORPHING, SWITCH_STAGGERED_ZOOM, SWITCH_FASTER_SIGNATURE, PASTE_PARTICLES
+}
+data class PreviewAnimationEvent(val type: PreviewAnimType, val nonce: Long = System.nanoTime())
 
 @Composable
 fun AppearanceScreen(
@@ -131,6 +145,8 @@ fun AppearanceScreen(
         Settings.PREF_GLASS_FILL_OPACITY,
         Settings.PREF_GLASS_CORNER_RADIUS,
         SettingsWithoutKey.HIGHLIGHT_SETTINGS,
+        SettingsWithoutKey.SIZE_POSITION_SETTINGS,
+        SettingsWithoutKey.ANIMATION_SETTINGS,
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
             Settings.PREF_THEME_DAY_NIGHT else null,
         Settings.PREF_THEME_COLORS,
@@ -140,30 +156,9 @@ fun AppearanceScreen(
         SettingsWithoutKey.BACKGROUND_IMAGE_LANDSCAPE,
         if (hasCustomWallpaper) Settings.PREF_WALLPAPER_LIQUID_GLASS else null,
         R.string.settings_category_miscellaneous,
-        Settings.PREF_ENABLE_SPLIT_KEYBOARD,
-        if (prefs.getBoolean(Settings.PREF_ENABLE_SPLIT_KEYBOARD_LANDSCAPE, Defaults.PREF_ENABLE_SPLIT_KEYBOARD)
-            || prefs.getBoolean(Settings.PREF_ENABLE_SPLIT_KEYBOARD, Defaults.PREF_ENABLE_SPLIT_KEYBOARD)
-            || prefs.getBoolean(Settings.PREF_ENABLE_SPLIT_KEYBOARD_FOLDED, Defaults.PREF_ENABLE_SPLIT_KEYBOARD)
-            || prefs.getBoolean(Settings.PREF_ENABLE_SPLIT_KEYBOARD_FOLDED_LANDSCAPE, Defaults.PREF_ENABLE_SPLIT_KEYBOARD)
-            )
-            Settings.PREF_SPLIT_SPACER_SCALE_PREFIX else null,
-        if (prefs.getBoolean(Settings.PREF_THEME_KEY_BORDERS, Defaults.PREF_THEME_KEY_BORDERS))
-            Settings.PREF_KEY_GAP_SCALE_PREFIX else null,
-        Settings.PREF_KEYBOARD_HEIGHT_SCALE_PREFIX,
-        Settings.PREF_BOTTOM_ROW_SCALE_PREFIX,
-        Settings.PREF_BOTTOM_PADDING_SCALE_PREFIX,
-        Settings.PREF_SIDE_PADDING_SCALE_PREFIX,
-        Settings.PREF_FULLSCREEN_CAMERA_CUTOUT,
-        Settings.PREF_PASTE_ANIMATION,
-        Settings.PREF_SWITCH_KEYBOARD_ANIMATION,
         Settings.PREF_SPACE_BAR_TEXT,
         SettingsWithoutKey.CUSTOM_FONT,
-        Settings.PREF_FONT_SCALE,
-        if (prefs.getBoolean(Settings.PREF_SHOW_HINTS, Defaults.PREF_SHOW_HINTS)) Settings.PREF_HINT_FONT_SCALE else null,
         SettingsWithoutKey.CUSTOM_EMOJI_FONT,
-        Settings.PREF_EMOJI_FONT_SCALE,
-        if (prefs.getFloat(Settings.PREF_EMOJI_FONT_SCALE, Defaults.PREF_EMOJI_FONT_SCALE) != 1f)
-            Settings.PREF_EMOJI_KEY_FIT else null,
         if (prefs.getInt(Settings.PREF_EMOJI_MAX_SDK, 0) >= 24)
             Settings.PREF_EMOJI_SKIN_TONE else null,
     )
@@ -347,6 +342,18 @@ fun createAppearanceSettings(context: Context) = listOf(
             onClick = { helium314.keyboard.settings.SettingsDestination.navigateTo(helium314.keyboard.settings.SettingsDestination.HighlightSettings) }
         )
     },
+    Setting(context, SettingsWithoutKey.SIZE_POSITION_SETTINGS, R.string.size_position_settings) { setting ->
+        Preference(
+            name = setting.title,
+            onClick = { helium314.keyboard.settings.SettingsDestination.navigateTo(helium314.keyboard.settings.SettingsDestination.SizePositionSettings) }
+        )
+    },
+    Setting(context, SettingsWithoutKey.ANIMATION_SETTINGS, R.string.animation_settings) { setting ->
+        Preference(
+            name = setting.title,
+            onClick = { helium314.keyboard.settings.SettingsDestination.navigateTo(helium314.keyboard.settings.SettingsDestination.AnimationSettings) }
+        )
+    },
     Setting(context, Settings.PREF_THEME_DAY_NIGHT, R.string.day_night_mode, R.string.day_night_mode_summary) {
         SwitchPreference(it, Defaults.PREF_THEME_DAY_NIGHT) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
     },
@@ -364,151 +371,14 @@ fun createAppearanceSettings(context: Context) = listOf(
     Setting(context, Settings.PREF_WALLPAPER_LIQUID_GLASS, R.string.prefs_wallpaper_liquid_glass, R.string.prefs_wallpaper_liquid_glass_summary) {
         SwitchPreference(it, Defaults.PREF_WALLPAPER_LIQUID_GLASS) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
     },
-    Setting(context, Settings.PREF_ENABLE_SPLIT_KEYBOARD, R.string.enable_split_keyboard) {
-        var show by remember { mutableStateOf(false) }
-        val prefAndName = listOfNotNull(
-            Settings.PREF_ENABLE_SPLIT_KEYBOARD to stringResource(R.string.button_default),
-            Settings.PREF_ENABLE_SPLIT_KEYBOARD_LANDSCAPE to stringResource(R.string.landscape),
-            if (!FoldableUtils.isFoldable) null else
-                Settings.PREF_ENABLE_SPLIT_KEYBOARD_FOLDED to stringResource(R.string.folded),
-            if (!FoldableUtils.isFoldable) null else
-                Settings.PREF_ENABLE_SPLIT_KEYBOARD_FOLDED_LANDSCAPE to stringResource(R.string.folded) + " / " + stringResource(R.string.landscape)
-        )
-        Preference(
-            name = stringResource(R.string.enable_split_keyboard),
-            onClick = { show = true },
-            description = prefAndName.filter { LocalContext.current.prefs().getBoolean(it.first, Defaults.PREF_ENABLE_SPLIT_KEYBOARD) }
-                .joinToString(", ") { it.second }.takeIf { it.isNotEmpty() }
-        )
-        if (show) {
-            ThreeButtonAlertDialog(
-                onDismissRequest = { show = false },
-                onConfirmed = {},
-                confirmButtonText = null,
-                cancelButtonText = stringResource(R.string.dialog_close),
-                content = {
-                    Column {
-                        prefAndName.forEach {
-                            SwitchPreference(name = it.second, key = it.first, default = Defaults.PREF_ENABLE_SPLIT_KEYBOARD)
-                        }
-                    }
-                }
-            )
-        }
-    },
-    Setting(context, Settings.PREF_SPLIT_SPACER_SCALE_PREFIX, R.string.split_spacer_scale) { setting ->
-        KeyboardScalePreference(
-            name = setting.title,
-            baseKey = setting.key,
-            dimensions = listOf(stringResource(R.string.landscape), stringResource(R.string.folded)),
-            defaults = Defaults.PREF_SPLIT_SPACER_SCALE,
-            range = 0.5f..2f,
-            description = { "${(100 * it).toInt()}%" }
-        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
-    },
-    Setting(context, Settings.PREF_KEY_GAP_SCALE_PREFIX, R.string.prefs_key_gap_scale) { setting ->
-        KeyboardScalePreference(
-            name = setting.title,
-            baseKey = setting.key,
-            dimensions = listOf(stringResource(R.string.landscape), stringResource(R.string.folded)),
-            defaults = Defaults.PREF_KEY_GAP_SCALE,
-            range = 0.5f..2.5f,
-            description = { "${(100 * it).toInt()}%" }
-        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
-    },
-    Setting(context, Settings.PREF_KEYBOARD_HEIGHT_SCALE_PREFIX, R.string.prefs_keyboard_height_scale) { setting ->
-        KeyboardScalePreference(
-            name = setting.title,
-            baseKey = setting.key,
-            dimensions = listOf(stringResource(R.string.landscape), stringResource(R.string.folded)),
-            defaults = Defaults.PREF_KEYBOARD_HEIGHT_SCALE,
-            range = 0.3f..1.5f,
-            description = { "${(100 * it).toInt()}%" }
-        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
-    },
-    Setting(context, Settings.PREF_BOTTOM_ROW_SCALE_PREFIX, R.string.prefs_bottom_row_scale) { setting ->
-        KeyboardScalePreference(
-            name = setting.title,
-            baseKey = setting.key,
-            dimensions = listOf(stringResource(R.string.landscape), stringResource(R.string.folded)),
-            defaults = Defaults.PREF_BOTTOM_ROW_SCALE,
-            range = 0.5f..2f,
-            description = { "${(100 * it).toInt()}%" }
-        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
-    },
-    Setting(context, Settings.PREF_BOTTOM_PADDING_SCALE_PREFIX, R.string.prefs_bottom_padding_scale) { setting ->
-        KeyboardScalePreference(
-            name = setting.title,
-            baseKey = setting.key,
-            dimensions = listOf(stringResource(R.string.landscape), stringResource(R.string.folded)),
-            defaults = Defaults.PREF_BOTTOM_PADDING_SCALE,
-            range = -1f..5f,
-            description = { "${(100 * it).toInt()}%" }
-        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
-    },
-    Setting(context, Settings.PREF_SIDE_PADDING_SCALE_PREFIX, R.string.prefs_side_padding_scale) { setting ->
-        KeyboardScalePreference(
-            name = setting.title,
-            baseKey = setting.key,
-            dimensions = listOf(stringResource(R.string.landscape), stringResource(R.string.split), stringResource(R.string.folded)),
-            defaults = Defaults.PREF_SIDE_PADDING_SCALE,
-            range = 0f..3f,
-            description = { "${(100 * it).toInt()}%" }
-        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
-    },
     Setting(context, Settings.PREF_SPACE_BAR_TEXT, R.string.prefs_space_bar_text) {
         TextInputPreference(it, Defaults.PREF_SPACE_BAR_TEXT)
     },
     Setting(context, SettingsWithoutKey.CUSTOM_FONT, R.string.custom_font) {
         CustomFontPreference(it, Settings.getCustomFontFile(LocalContext.current), R.string.custom_font)
     },
-    Setting(context, Settings.PREF_FONT_SCALE, R.string.prefs_font_scale) { setting ->
-        SliderPreference(
-            name = setting.title,
-            key = setting.key,
-            default = Defaults.PREF_FONT_SCALE,
-            range = 0.5f..1.5f,
-            description = { "${(100 * it).toInt()}%" }
-        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
-    },
-    Setting(context, Settings.PREF_HINT_FONT_SCALE, R.string.prefs_hint_font_scale) { setting ->
-        SliderPreference(
-            name = setting.title,
-            key = setting.key,
-            default = Defaults.PREF_HINT_FONT_SCALE,
-            range = 0.5f..1.5f,
-            description = { "${(100 * it).toInt()}%" }
-        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
-    },
     Setting(context, SettingsWithoutKey.CUSTOM_EMOJI_FONT, R.string.custom_emoji_font) {
         CustomFontPreference(it, Settings.getCustomEmojiFontFile(LocalContext.current), R.string.custom_emoji_font)
-    },
-    Setting(context, Settings.PREF_EMOJI_FONT_SCALE, R.string.prefs_emoji_font_scale) { setting ->
-        SliderPreference(
-            name = setting.title,
-            key = setting.key,
-            default = Defaults.PREF_EMOJI_FONT_SCALE,
-            range = 0.5f..1.5f,
-            description = { "${(100 * it).toInt()}%" }
-        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
-    },
-    Setting(context, Settings.PREF_EMOJI_KEY_FIT, R.string.prefs_emoji_key_fit) {
-        SwitchPreference(it, Defaults.PREF_EMOJI_KEY_FIT) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
-    },
-    Setting(context, Settings.PREF_FULLSCREEN_CAMERA_CUTOUT, R.string.prefs_fullscreen_camera_cutout, R.string.prefs_fullscreen_camera_cutout_summary) {
-        SwitchPreference(it, Defaults.PREF_FULLSCREEN_CAMERA_CUTOUT)
-    },
-    Setting(context, Settings.PREF_PASTE_ANIMATION, R.string.prefs_paste_animation, R.string.prefs_paste_animation_summary) {
-        SwitchPreference(it, Defaults.PREF_PASTE_ANIMATION)
-    },
-    Setting(context, Settings.PREF_SWITCH_KEYBOARD_ANIMATION, R.string.prefs_switch_keyboard_animation) {
-        val items = listOf(
-            stringResource(R.string.switch_keyboard_anim_none) to Settings.SWITCH_KEYBOARD_ANIM_NONE,
-            stringResource(R.string.switch_keyboard_anim_morphing) to Settings.SWITCH_KEYBOARD_ANIM_MORPHING,
-            stringResource(R.string.switch_keyboard_anim_staggered_zoom) to Settings.SWITCH_KEYBOARD_ANIM_STAGGERED_ZOOM,
-            stringResource(R.string.switch_keyboard_anim_faster_signature) to Settings.SWITCH_KEYBOARD_ANIM_FASTER_SIGNATURE,
-        )
-        ListPreference(it, items, Defaults.PREF_SWITCH_KEYBOARD_ANIMATION)
     },
     Setting(context, Settings.PREF_EMOJI_SKIN_TONE, R.string.prefs_emoji_skin_tone) { setting ->
         val items = listOf(
@@ -524,7 +394,7 @@ fun createAppearanceSettings(context: Context) = listOf(
 )
 
 @Composable
-internal fun LiveKeyboardPreview(prefVersion: Int) {
+internal fun LiveKeyboardPreview(prefVersion: Int, animationEvent: PreviewAnimationEvent? = null) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
     val prefs = ctx.prefs()
@@ -546,8 +416,83 @@ internal fun LiveKeyboardPreview(prefVersion: Int) {
     val kbHeight = remember(prefVersion) { ResourceUtils.getKeyboardHeight(themedContext.resources, settingsValues) }
     val padSidePx = remember(isFloating, density) { with(density) { if (isFloating) 0 else 8.dp.roundToPx() } }
     val padTopPx = remember(isFloating, density) { with(density) { if (isFloating) 0 else 10.dp.roundToPx() } }
+
+    val hasToolbar = settingsValues.mToolbarMode != helium314.keyboard.latin.utils.ToolbarMode.HIDDEN
+    val toolbarHeightPx = remember(hasToolbar, themedContext) {
+        if (hasToolbar) themedContext.resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_height) else 0
+    }
     val frameW = kbWidth + padSidePx * 2
-    val frameH = kbHeight + padTopPx
+    val frameH = kbHeight + toolbarHeightPx + padTopPx
+
+    val appearanceSignature = remember(prefVersion, isFloating, kbWidth, kbHeight, theme) {
+        prefs.all.filterKeys {
+            it != Settings.PREF_PASTE_ANIMATION &&
+            it != Settings.PREF_KEYBOARD_ANIMATION_IN &&
+            it != Settings.PREF_SWITCH_KEYBOARD_ANIMATION
+        }.hashCode()
+    }
+
+    var inputViewBinding by remember { mutableStateOf<helium314.keyboard.latin.databinding.InputViewBinding?>(null) }
+    var measuredFrameH by remember(appearanceSignature) { mutableStateOf(frameH) }
+
+    LaunchedEffect(animationEvent?.nonce) {
+        val evt = animationEvent ?: return@LaunchedEffect
+        val binding = inputViewBinding ?: return@LaunchedEffect
+        val kv = binding.mainKeyboardFrame.keyboardView
+        val suggestionStripView = binding.mainKeyboardFrame.stripContainer.suggestionStripView
+        val mainKeyboardFrame = binding.mainKeyboardFrame.root
+        val inputView = binding.root
+
+        val keyboards = kv.tag as? Pair<*, *> ?: return@LaunchedEffect
+        val keyboardAlpha = keyboards.first as? helium314.keyboard.keyboard.Keyboard ?: return@LaunchedEffect
+        val keyboardSym = keyboards.second as? helium314.keyboard.keyboard.Keyboard ?: return@LaunchedEffect
+
+        when (evt.type) {
+            PreviewAnimType.ENTRANCE_NONE -> {
+                helium314.keyboard.latin.utils.FlymeOpticsAnimator.cancel(mainKeyboardFrame)
+                kv.alpha = 1f
+                kv.scaleX = 1f
+                kv.scaleY = 1f
+                kv.translationY = 0f
+                suggestionStripView.alpha = 1f
+            }
+            PreviewAnimType.ENTRANCE_STAGGERED -> {
+                helium314.keyboard.latin.utils.FlymeOpticsAnimator.cancel(mainKeyboardFrame)
+                kv.startEntranceRowStaggerAnimation()
+                if (suggestionStripView.visibility == View.VISIBLE) {
+                    suggestionStripView.startEntranceAnimation()
+                }
+            }
+            PreviewAnimType.ENTRANCE_FLYME_ALIVE -> {
+                helium314.keyboard.latin.utils.FlymeOpticsAnimator.playIn(mainKeyboardFrame)
+            }
+            PreviewAnimType.SWITCH_NONE -> {
+                val nextKbd = if (kv.keyboard == keyboardAlpha) keyboardSym else keyboardAlpha
+                kv.setKeyboard(nextKbd)
+            }
+            PreviewAnimType.SWITCH_MORPHING -> {
+                val oldKbd = kv.keyboard
+                val nextKbd = if (oldKbd == keyboardAlpha) keyboardSym else keyboardAlpha
+                kv.setKeyboard(nextKbd)
+                kv.startLiquidMorphTransition(oldKbd)
+            }
+            PreviewAnimType.SWITCH_STAGGERED_ZOOM -> {
+                val oldKbd = kv.keyboard
+                val nextKbd = if (oldKbd == keyboardAlpha) keyboardSym else keyboardAlpha
+                kv.setKeyboard(nextKbd)
+                kv.startStaggeredZoomTransition(oldKbd)
+            }
+            PreviewAnimType.SWITCH_FASTER_SIGNATURE -> {
+                val oldKbd = kv.keyboard
+                val nextKbd = if (oldKbd == keyboardAlpha) keyboardSym else keyboardAlpha
+                kv.setKeyboard(nextKbd)
+                kv.startFasterSignatureTransition()
+            }
+            PreviewAnimType.PASTE_PARTICLES -> {
+                inputView.startPasteParticleAnimation("FasterBoard")
+            }
+        }
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         BoxWithConstraints(
@@ -561,13 +506,14 @@ internal fun LiveKeyboardPreview(prefVersion: Int) {
             val boxHPx = with(density) { maxHeight.toPx() }
             val topMarginPx = with(density) { 12.dp.toPx() }
             val sideMarginPx = with(density) { 6.dp.toPx() }
+            val activeH = measuredFrameH.coerceAtLeast(1)
             val scale = minOf(
                 (boxWPx - sideMarginPx * 2f) / frameW.coerceAtLeast(1),
-                (boxHPx - topMarginPx) / frameH.coerceAtLeast(1)
+                (boxHPx - topMarginPx) / activeH
             ).coerceAtMost(1f)
 
             val scaledW = frameW * scale
-            val scaledH = frameH * scale
+            val scaledH = activeH * scale
             val frameLeft = (boxWPx - scaledW) * 0.5f
             val frameTop = boxHPx - scaledH
 
@@ -583,7 +529,20 @@ internal fun LiveKeyboardPreview(prefVersion: Int) {
                 }
             }
 
-            // 1. Wallpaper luar tetap tajam
+            val isNightPreview = ResourceUtils.isNight(ctx.resources) &&
+                prefs.getBoolean(Settings.PREF_THEME_DAY_NIGHT, Defaults.PREF_THEME_DAY_NIGHT)
+            val customBgBitmap = remember(prefVersion, isNightPreview) {
+                (Settings.readUserBackgroundImage(ctx, isNightPreview) as? android.graphics.drawable.BitmapDrawable)
+                    ?.bitmap
+                    ?.takeIf { !it.isRecycled }
+            }
+
+            val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurPercent > 0) {
+                Modifier.blur((blurPercent * 0.22f).dp)
+            } else {
+                Modifier
+            }
+
             Image(
                 painter = painterResource(id = R.drawable.preview_wallpaper),
                 contentDescription = null,
@@ -591,32 +550,7 @@ internal fun LiveKeyboardPreview(prefVersion: Int) {
                 modifier = Modifier.fillMaxSize()
             )
 
-            val isNightPreview = ResourceUtils.isNight(ctx.resources) &&
-                prefs.getBoolean(Settings.PREF_THEME_DAY_NIGHT, Defaults.PREF_THEME_DAY_NIGHT)
-            val wallpaperLiquidGlass = prefs.getBoolean(Settings.PREF_WALLPAPER_LIQUID_GLASS, Defaults.PREF_WALLPAPER_LIQUID_GLASS)
-            val customBgBitmap = remember(prefVersion, isNightPreview) {
-                (Settings.readUserBackgroundImage(ctx, isNightPreview) as? android.graphics.drawable.BitmapDrawable)
-                    ?.bitmap
-                    ?.takeIf { !it.isRecycled }
-            }
-            val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurPercent > 0) {
-                Modifier.blur((blurPercent * 0.22f).dp)
-            } else {
-                Modifier
-            }
-
-            // 2. Background keyboard (gambar kustom jika terpasang, atau preview_wallpaper) ter-clip di dalam squircle
-            if (customBgBitmap != null) {
-                Image(
-                    bitmap = customBgBitmap.asImageBitmap(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(keyboardClipShape)
-                        .then(if (wallpaperLiquidGlass) Modifier else blurModifier)
-                )
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurPercent > 0) {
+            if (customBgBitmap == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurPercent > 0) {
                 Image(
                     painter = painterResource(id = R.drawable.preview_wallpaper),
                     contentDescription = null,
@@ -628,118 +562,108 @@ internal fun LiveKeyboardPreview(prefVersion: Int) {
                 )
             }
 
-            // 3. Clone MainKeyboardView + SquircleFrameDrawable asli (reaktif penuh setiap opsi berubah)
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { context ->
-                    object : FrameLayout(context) {
-                        override fun dispatchTouchEvent(ev: MotionEvent?): Boolean = false
-                    }.apply {
-                        clipChildren = false
-                        clipToPadding = false
-                    }
-                },
-                update = { host ->
-                    // Wajib dibaca di dalam update agar Compose selalu memicu re-render saat pref berubah
-                    @Suppress("UNUSED_VARIABLE")
-                    val triggerVersion = prefVersion
-
-                    val currentTheme = KeyboardTheme.getKeyboardTheme(ctx)
-                    val ctxTheme = ContextThemeWrapper(ctx, currentTheme.mStyleId)
-                    val curSv = Settings.getValues()
-                    Settings.getInstance().loadSettings(ctxTheme, curSv.mLocale, curSv.mInputAttributes)
-                    val sv = Settings.getValues()
-                    val dm = ctxTheme.resources.displayMetrics
-
-                    // Bersihkan cache layout & ikon agar perubahan warna, style, dan border langsung diterapkan
-                    KeyboardLayoutSet.onKeyboardThemeChanged()
-                    KeyboardIconsSet.instance.loadIcons(ctxTheme)
-
-                    val highlightSizePx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_DIP, sv.mGlassHighlightSize.toFloat(), dm)
-                    val highlightBlurPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_DIP, sv.mGlassHighlightBlur.toFloat(), dm)
-                    val cornerRadiusPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_DIP, sv.mGlassCornerRadius, dm)
-                    val fillAlpha = if (customBgBitmap != null && wallpaperLiquidGlass) 0 else (sv.mGlassFillOpacity * 255f / 100f).toInt()
-                    val highlightAlpha = (sv.mGlassHighlightOpacity * 255f / 100f).toInt()
-                    val fillColor = android.graphics.Color.argb(
-                        fillAlpha,
-                        android.graphics.Color.red(sv.mGlassFillColor),
-                        android.graphics.Color.green(sv.mGlassFillColor),
-                        android.graphics.Color.blue(sv.mGlassFillColor)
-                    )
-                    val highlightColor = android.graphics.Color.argb(
-                        highlightAlpha,
-                        android.graphics.Color.red(sv.mGlassHighlightColor),
-                        android.graphics.Color.green(sv.mGlassHighlightColor),
-                        android.graphics.Color.blue(sv.mGlassHighlightColor)
-                    )
-
-                    host.removeAllViews()
-                    val frame = FrameLayout(ctxTheme).apply {
-                        setPadding(padSidePx, padTopPx, padSidePx, 0)
-                        val fakeDepthBlurPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_DIP, sv.mGlassFakeDepthBlur.toFloat(), dm)
-                        val fakeDepthGapPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_DIP, sv.mGlassFakeDepthGap.toFloat(), dm)
-                        background = SquircleFrameDrawable(
-                            fillColor, highlightColor, highlightSizePx, highlightBlurPx,
-                            sv.mGlassHighlightBlendMode, cornerRadiusPx, isFloating,
-                            SquircleKeyDrawable.DEFAULT_SMOOTHING,
-                            sv.mGlassFakeDepth, sv.mGlassFakeDepthOpacity, fakeDepthBlurPx, fakeDepthGapPx,
-                            sv.mGlassHighlightGradientY, sv.mGlassHighlightGradientScale
-                        )
-                        outlineProvider = object : ViewOutlineProvider() {
-                            private val p = android.graphics.Path()
-                            override fun getOutline(view: View, outline: Outline) {
-                                SquircleKeyDrawable.buildSquirclePath(
-                                    p, 0f, 0f, view.width.toFloat(), view.height.toFloat(),
-                                    cornerRadiusPx, SquircleKeyDrawable.DEFAULT_SMOOTHING, isFloating
-                                )
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                    outline.setPath(p)
-                                } else {
-                                    @Suppress("DEPRECATION")
-                                    outline.setConvexPath(p)
-                                }
-                            }
+            key(appearanceSignature) {
+                androidx.compose.ui.viewinterop.AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { context ->
+                        val host = object : FrameLayout(context) {
+                            override fun dispatchTouchEvent(ev: MotionEvent?): Boolean = false
+                        }.apply {
+                            clipChildren = false
+                            clipToPadding = false
+                            setBackgroundColor(android.graphics.Color.TRANSPARENT)
                         }
-                        clipToOutline = cornerRadiusPx > 0f
-                        pivotX = 0f
-                        pivotY = 0f
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = frameLeft
-                        translationY = frameTop
-                    }
 
-                    val kv = MainKeyboardView(ctxTheme, null).apply {
-                        setHardwareAcceleratedDrawingEnabled(true)
-                    }
-                    if (customBgBitmap != null && wallpaperLiquidGlass) {
-                        val backdrop = helium314.keyboard.latin.common.WallpaperGlassBackdrop(customBgBitmap, frameW, frameH)
-                        kv.setWallpaperGlassBackdrop(backdrop, frame, padSidePx.toFloat(), padTopPx.toFloat())
-                    }
-                    runCatching {
-                        val subtype = SubtypeSettings.getEnabledSubtypes(true).firstOrNull()
-                            ?: SubtypeUtilsAdditional.createDefaultSubtype(sv.mLocale)
-                        val richSubtype = RichInputMethodSubtype.get(subtype)
-                        val layoutSet = KeyboardLayoutSet.Builder(ctxTheme, EditorInfo(), sv)
-                            .setKeyboardGeometry(kbWidth, kbHeight)
-                            .setSubtype(richSubtype)
-                            .build()
-                        val keyboard = layoutSet.getKeyboard(KeyboardElement.ALPHABET)
-                        kv.setKeyboard(keyboard)
-                        val langFormat = LanguageOnSpacebarUtils.getLanguageOnSpacebarFormatType(keyboard.mId.subtype)
-                        val multiIme = runCatching {
-                            RichInputMethodManager.getInstance().hasMultipleEnabledIMEsOrSubtypes(true)
-                        }.getOrDefault(false)
-                        kv.startDisplayLanguageOnSpacebar(false, langFormat, multiIme)
-                        kv.invalidateAllKeys()
-                    }
+                        val currentTheme = KeyboardTheme.getKeyboardTheme(ctx)
+                        val ctxTheme = ContextThemeWrapper(ctx, currentTheme.mStyleId)
+                        val curSv = Settings.getValues()
+                        Settings.getInstance().loadSettings(ctxTheme, curSv.mLocale, curSv.mInputAttributes)
+                        val sv = Settings.getValues()
 
-                    frame.addView(kv, FrameLayout.LayoutParams(kbWidth, kbHeight))
-                    host.addView(frame, FrameLayout.LayoutParams(frameW, frameH))
-                    host.requestLayout()
-                    host.invalidate()
-                }
-            )
+                        KeyboardLayoutSet.onKeyboardThemeChanged()
+                        KeyboardIconsSet.instance.loadIcons(ctxTheme)
+
+                        val binding = helium314.keyboard.latin.databinding.InputViewBinding.inflate(android.view.LayoutInflater.from(ctxTheme))
+
+                        binding.mainKeyboardFrame.keyboardViewWrapper.keyboardActionListener = helium314.keyboard.keyboard.KeyboardActionListener.EMPTY_LISTENER
+                        binding.mainKeyboardFrame.keyboardView.setHardwareAcceleratedDrawingEnabled(true)
+
+                        if (sv.mToolbarMode != helium314.keyboard.latin.utils.ToolbarMode.HIDDEN) {
+                            binding.mainKeyboardFrame.stripContainer.suggestionStripView.visibility = View.VISIBLE
+                        } else {
+                            binding.mainKeyboardFrame.stripContainer.suggestionStripView.visibility = View.GONE
+                        }
+                        binding.mainKeyboardFrame.stripContainer.emojiTabStrip.visibility = View.GONE
+                        binding.mainKeyboardFrame.stripContainer.clipboardStripScrollView.visibility = View.GONE
+
+                        binding.root.clipChildren = false
+                        binding.root.clipToPadding = false
+                        binding.root.setPreviewMode(true)
+                        binding.root.updateLiquidGlassAppearance()
+                        binding.root.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+
+                        runCatching {
+                            val subtype = SubtypeSettings.getEnabledSubtypes(true).firstOrNull()
+                                ?: SubtypeUtilsAdditional.createDefaultSubtype(sv.mLocale)
+                            val richSubtype = RichInputMethodSubtype.get(subtype)
+                            val layoutSet = KeyboardLayoutSet.Builder(ctxTheme, EditorInfo(), sv)
+                                .setKeyboardGeometry(kbWidth, kbHeight)
+                                .setSubtype(richSubtype)
+                                .build()
+
+                            val keyboardAlpha = layoutSet.getKeyboard(KeyboardElement.ALPHABET)
+                            val keyboardSym = layoutSet.getKeyboard(KeyboardElement.SYMBOLS)
+                            binding.mainKeyboardFrame.keyboardView.tag = keyboardAlpha to keyboardSym
+
+                            binding.mainKeyboardFrame.keyboardView.setKeyboard(keyboardAlpha)
+                            val langFormat = LanguageOnSpacebarUtils.getLanguageOnSpacebarFormatType(keyboardAlpha.mId.subtype)
+                            val multiIme = runCatching {
+                                RichInputMethodManager.getInstance().hasMultipleEnabledIMEsOrSubtypes(true)
+                            }.getOrDefault(false)
+                            binding.mainKeyboardFrame.keyboardView.startDisplayLanguageOnSpacebar(false, langFormat, multiIme)
+                            binding.mainKeyboardFrame.keyboardView.invalidateAllKeys()
+                        }
+
+                        binding.root.measure(
+                            View.MeasureSpec.makeMeasureSpec(frameW, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                        )
+                        val realH = binding.root.measuredHeight.coerceAtLeast(frameH)
+                        if (measuredFrameH != realH) {
+                            measuredFrameH = realH
+                        }
+                        val realScale = minOf(
+                            (boxWPx - sideMarginPx * 2f) / frameW.coerceAtLeast(1),
+                            (boxHPx - topMarginPx) / realH.coerceAtLeast(1)
+                        ).coerceAtMost(1f)
+                        val realScaledW = frameW * realScale
+                        val realScaledH = realH * realScale
+                        val realLeft = (boxWPx - realScaledW) * 0.5f
+                        val realTop = boxHPx - realScaledH
+
+                        binding.root.pivotX = 0f
+                        binding.root.pivotY = 0f
+                        binding.root.scaleX = realScale
+                        binding.root.scaleY = realScale
+                        binding.root.translationX = realLeft
+                        binding.root.translationY = realTop
+
+                        host.addView(binding.root, FrameLayout.LayoutParams(frameW, realH))
+                        host.tag = binding
+                        inputViewBinding = binding
+                        host
+                    },
+                    onRelease = { host ->
+                        val binding = host.tag as? helium314.keyboard.latin.databinding.InputViewBinding
+                        if (binding != null) {
+                            helium314.keyboard.latin.utils.FlymeOpticsAnimator.cancel(binding.mainKeyboardFrame.root)
+                            binding.root.cancelPasteParticleAnimation()
+                            binding.mainKeyboardFrame.stripContainer.suggestionStripView.cancelEntranceAnimation()
+                        }
+                        inputViewBinding = null
+                    }
+                )
+            }
         }
         HorizontalDivider(
             thickness = 0.5.dp,

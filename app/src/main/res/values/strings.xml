@@ -8,6 +8,9 @@
     xmlns:tools="http://schemas.android.com/tools"
     xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2"
     tools:ignore="MissingTranslation">
+    <string name="animation_settings">Animation</string>
+    <string name="animation_preview_hint">Tap an option to preview</string>
+
     <!-- Name of Android spell checker service. The app name should not be translated. -->
     <string name="spell_checker_service_name">FasterBoard Spell Checker</string>
     <!-- Title for IME settings screen. The app name should not be translated. -->
@@ -738,6 +741,7 @@ New dictionary:
     <string name="glass_fill_opacity">Background fill opacity</string>
     <string name="glass_corner_radius">Keyboard corner radius</string>
     <string name="glass_highlight_settings">Highlight settings</string>
+    <string name="size_position_settings">Size &amp; Position</string>
     <string name="glass_highlight_size">Highlight size</string>
     <string name="glass_highlight_opacity">Highlight opacity</string>
     <string name="glass_highlight_blend_mode">Highlight blend mode</string>
@@ -1379,6 +1383,10 @@ New dictionary:
     <string name="switch_keyboard_anim_morphing">Morphing</string>
     <string name="switch_keyboard_anim_staggered_zoom">Staggered zoom</string>
     <string name="switch_keyboard_anim_faster_signature">Faster Signature</string>
+    <string name="prefs_keyboard_animation_in">Keyboard animation in</string>
+    <string name="keyboard_anim_in_none">No animation</string>
+    <string name="keyboard_anim_in_staggered">Staggered show up</string>
+    <string name="keyboard_anim_in_flyme_alive">Flyme Alive</string>
     <string name="gestural_select_sensitivity">Text select swipe sensitivity</string>
     <string name="delete_swipe_sensitivity">Delete swipe sensitivity</string>
     <string name="space_swipe_sensitivity">Horizontal spacebar swipe sensitivity</string>

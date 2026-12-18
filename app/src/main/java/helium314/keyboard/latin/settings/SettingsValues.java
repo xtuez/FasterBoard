@@ -158,6 +158,7 @@ public class SettingsValues {
     public final boolean mFullscreenCameraCutout;
     public final boolean mPasteAnimation;
     public final String mSwitchKeyboardAnimation;
+    public final String mKeyboardAnimationIn;
     public final int mFloatingWidth;
     public final int mFloatingHeight;
     public final int mKeypressVibrationDuration;
@@ -396,6 +397,7 @@ public class SettingsValues {
         mFullscreenCameraCutout = prefs.getBoolean(Settings.PREF_FULLSCREEN_CAMERA_CUTOUT, Defaults.PREF_FULLSCREEN_CAMERA_CUTOUT);
         mPasteAnimation = prefs.getBoolean(Settings.PREF_PASTE_ANIMATION, Defaults.PREF_PASTE_ANIMATION);
         mSwitchKeyboardAnimation = prefs.getString(Settings.PREF_SWITCH_KEYBOARD_ANIMATION, Defaults.PREF_SWITCH_KEYBOARD_ANIMATION);
+        mKeyboardAnimationIn = prefs.getString(Settings.PREF_KEYBOARD_ANIMATION_IN, Defaults.PREF_KEYBOARD_ANIMATION_IN);
         mPunctuationSuggestions = Settings.readPunctuationSuggestions(context);
     }
 

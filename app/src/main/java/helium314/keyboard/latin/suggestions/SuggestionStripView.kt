@@ -254,10 +254,16 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         }
         isExternalSuggestionVisible = false
         val toolbarMode = Settings.getValues().mToolbarMode
+        val isActiveTyping = suggestions.inputStyle == helium314.keyboard.latin.InputStyle.TYPING
+                || suggestions.inputStyle == helium314.keyboard.latin.InputStyle.TAIL_BATCH
+                || suggestions.inputStyle == helium314.keyboard.latin.InputStyle.UPDATE_BATCH
+        val shouldShowToolbar = suggestions.isEmpty()
+                || suggestions.inputStyle == helium314.keyboard.latin.InputStyle.APPLICATION_SPECIFIED
+                || (!isActiveTyping && suggestions.size <= 1)
         if (toolbarMode == ToolbarMode.TOOLBAR_KEYS) {
             setToolbarVisibility(true)
         } else if (toolbarMode == ToolbarMode.SUGGESTION_STRIP || toolbarMode == ToolbarMode.EXPANDABLE) {
-            setToolbarVisibility(suggestions.isEmpty())
+            setToolbarVisibility(shouldShowToolbar)
         }
         updateKeys()
     }

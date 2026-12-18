@@ -233,6 +233,11 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     public static final String SWITCH_KEYBOARD_ANIM_STAGGERED_ZOOM = "staggered_zoom";
     public static final String SWITCH_KEYBOARD_ANIM_FASTER_SIGNATURE = "faster_signature";
 
+    public static final String PREF_KEYBOARD_ANIMATION_IN = "keyboard_animation_in";
+    public static final String KEYBOARD_ANIM_IN_NONE = "none";
+    public static final String KEYBOARD_ANIM_IN_STAGGERED = "staggered_show_up";
+    public static final String KEYBOARD_ANIM_IN_FLYME_ALIVE = "flyme_alive";
+
     // Emoji
     public static final String PREF_EMOJI_MAX_SDK = "emoji_max_sdk";
     public static final String PREF_RECENT_EMOJIS = "recent_emojis";

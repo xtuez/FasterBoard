@@ -20,6 +20,7 @@ import helium314.keyboard.settings.screens.AboutScreen
 import helium314.keyboard.settings.screens.AdvancedSettingsScreen
 import helium314.keyboard.settings.screens.AppearanceScreen
 import helium314.keyboard.settings.screens.ColorsScreen
+import helium314.keyboard.settings.screens.SizePositionSettingsScreen
 import helium314.keyboard.settings.screens.DebugScreen
 import helium314.keyboard.settings.screens.DictionaryScreen
 import helium314.keyboard.settings.screens.GesturalSettingsScreen
@@ -120,6 +121,12 @@ fun SettingsNavHost(
         composable(SettingsDestination.HighlightSettings) {
             HighlightSettingsScreen(onClickBack = ::goBack)
         }
+        composable(SettingsDestination.SizePositionSettings) {
+            SizePositionSettingsScreen(onClickBack = ::goBack)
+        }
+        composable(SettingsDestination.AnimationSettings) {
+            helium314.keyboard.settings.screens.AnimationSettingsScreen(onClickBack = ::goBack)
+        }
         composable(SettingsDestination.PersonalDictionary + "{locale}") {
             val locale = it.arguments?.getString("locale")?.takeIf { loc -> loc.isNotBlank() }?.constructLocale()
             PersonalDictionaryScreen(
@@ -167,6 +174,8 @@ object SettingsDestination {
     const val Gestural = "gestural"
     const val Appearance = "appearance"
     const val HighlightSettings = "highlight_settings"
+    const val SizePositionSettings = "size_position_settings"
+    const val AnimationSettings = "animation_settings"
     const val Colors = "colors/"
     const val ColorsNight = "colors_night/"
     const val PersonalDictionaries = "personal_dictionaries"

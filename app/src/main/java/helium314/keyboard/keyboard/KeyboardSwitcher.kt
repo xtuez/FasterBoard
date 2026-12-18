@@ -416,9 +416,22 @@ class KeyboardSwitcher private constructor() {
     }
 
     private var suppressLayoutTransition = false
+    private var isWindowCurrentlyShown = false
+
+    fun prepareEntranceAnimationIfNeeded() {
+        if (!isWindowCurrentlyShown && Settings.getValues().mKeyboardAnimationIn == Settings.KEYBOARD_ANIM_IN_FLYME_ALIVE) {
+            inputView?.mainKeyboardFrame?.root?.let {
+                helium314.keyboard.latin.utils.FlymeOpticsAnimator.prepareHidden(it)
+            }
+        }
+    }
 
     fun resetToAlphabetOnHide() {
+        isWindowCurrentlyShown = false
         val iv = inputView ?: return
+        if (Settings.getValues().mKeyboardAnimationIn == Settings.KEYBOARD_ANIM_IN_FLYME_ALIVE) {
+            helium314.keyboard.latin.utils.FlymeOpticsAnimator.prepareHidden(iv.mainKeyboardFrame.root)
+        }
         if (isShowingEmojiPalettes || isShowingClipboardHistory
             || emojiPalettes?.isCollapsing == true || clipboardHistory?.isCollapsing == true
         ) {
@@ -458,9 +471,13 @@ class KeyboardSwitcher private constructor() {
     }
 
     fun onWindowShown() {
+        isWindowCurrentlyShown = true
+        inputView?.keyboardView?.setKeyboardActionListener(latinIME.mKeyboardActionListener)
         if (Settings.getValues().mIsFloatingKeyboard)
             inputView?.let { FloatingKeyboardUtils.setFloating(it.root) }
+        val frameRoot = inputView?.mainKeyboardFrame?.root
         if (!isShowingEmojiPalettes && !isShowingClipboardHistory) {
+            inputView?.keyboardView?.let { PointerTracker.switchTo(it) }
             inputView?.keyboardFrame?.apply {
                 clipChildren = false
                 clipToPadding = false
@@ -473,11 +490,38 @@ class KeyboardSwitcher private constructor() {
                 clipChildren = false
                 clipToPadding = false
             }
-            inputView?.keyboardView?.startEntranceRowStaggerAnimation()
-            if (inputView?.stripContainer?.isVisible == true && inputView?.suggestionStripView?.isVisible == true) {
-                inputView?.suggestionStripView?.startEntranceAnimation()
+            when (Settings.getValues().mKeyboardAnimationIn) {
+                Settings.KEYBOARD_ANIM_IN_STAGGERED -> {
+                    frameRoot?.let { helium314.keyboard.latin.utils.FlymeOpticsAnimator.cancel(it) }
+                    inputView?.keyboardView?.startEntranceRowStaggerAnimation()
+                    if (inputView?.stripContainer?.isVisible == true && inputView?.suggestionStripView?.isVisible == true) {
+                        inputView?.suggestionStripView?.startEntranceAnimation()
+                    }
+                }
+                Settings.KEYBOARD_ANIM_IN_FLYME_ALIVE -> {
+                    frameRoot?.let { helium314.keyboard.latin.utils.FlymeOpticsAnimator.playIn(it) }
+                }
+                else -> {
+                    frameRoot?.let { helium314.keyboard.latin.utils.FlymeOpticsAnimator.cancel(it) }
+                }
             }
+        } else {
+            frameRoot?.let { helium314.keyboard.latin.utils.FlymeOpticsAnimator.cancel(it) }
         }
+    }
+
+    fun playHideAnimationIfNeeded(onFinished: () -> Unit): Boolean {
+        if (!themeNeedsReload
+            && Settings.getValues().mKeyboardAnimationIn == Settings.KEYBOARD_ANIM_IN_FLYME_ALIVE
+            && inputView?.mainKeyboardFrame?.root?.isShown == true
+        ) {
+            val root = inputView?.mainKeyboardFrame?.root ?: return false
+            helium314.keyboard.latin.utils.FlymeOpticsAnimator.playOut(root) {
+                onFinished()
+            }
+            return true
+        }
+        return false
     }
 
     fun updateSoftInputWindowLayoutParameters() = latinIME.updateSoftInputWindowLayoutParameters(inputView?.root)

@@ -126,6 +126,8 @@ public class LatinIME extends InputMethodService implements
     // Working variable for {@link #startShowingInputView()} and
     // {@link #onEvaluateInputViewShown()}.
     private boolean mIsExecutingStartShowingInputView;
+    private boolean mIsPlayingHideAnim;
+    private boolean mSkipHideAnimOnce;
 
     // Used for re-initialize keyboard layout after onConfigurationChange.
     private Context mDisplayContext;
@@ -375,7 +377,7 @@ public class LatinIME extends InputMethodService implements
         private boolean mIsOrientationChanging;
         private boolean mPendingSuccessiveImsCallback;
         private boolean mHasPendingStartInput;
-        private boolean mHasPendingFinishInputView;
+            private boolean mHasPendingFinishInputView;
         private boolean mHasPendingFinishInput;
         private EditorInfo mAppliedEditorInfo;
 
@@ -812,6 +814,7 @@ public class LatinIME extends InputMethodService implements
         }
 
         mKeyboardSwitcher.updateKeyboardTheme(mDisplayContext);
+        mKeyboardSwitcher.prepareEntranceAnimationIfNeeded();
         MainKeyboardView mainKeyboardView = mKeyboardSwitcher.getMainKeyboardView();
         currentSettingsValues = mSettings.getCurrent(); // settingsValues may have been reloaded
 
@@ -938,6 +941,8 @@ public class LatinIME extends InputMethodService implements
     @Override
     public void onWindowShown() {
         super.onWindowShown();
+        mIsPlayingHideAnim = false;
+        mSkipHideAnimOnce = false;
         if (isInputViewShown()) {
             mKeyboardSwitcher.onWindowShown();
             mClipboardHistoryManager.syncPrimaryClip();
@@ -1025,6 +1030,8 @@ public class LatinIME extends InputMethodService implements
     public void onWindowHidden() {
         super.onWindowHidden();
         Log.i(TAG, "onWindowHidden");
+        mIsPlayingHideAnim = false;
+        mSkipHideAnimOnce = false;
         mLocalTranslateController.setActive(false);
         mKeyboardSwitcher.resetToAlphabetOnHide();
         closeMainKeyboard();
@@ -1124,6 +1131,22 @@ public class LatinIME extends InputMethodService implements
     @Override
     public void hideWindow() {
         Log.i(TAG, "hideWindow");
+
+        if (mSkipHideAnimOnce) {
+            mSkipHideAnimOnce = false;
+        } else if (mIsPlayingHideAnim) {
+            return;
+        } else if (isInputViewShown() && mKeyboardSwitcher.playHideAnimationIfNeeded(() -> {
+            mIsPlayingHideAnim = false;
+            mSkipHideAnimOnce = true;
+            hideWindow();
+            return kotlin.Unit.INSTANCE;
+        })) {
+            mIsPlayingHideAnim = true;
+            clearWindowBlurForHide();
+            return;
+        }
+
         if (hasSuggestionStripView() && mSettings.getCurrent().mToolbarMode == ToolbarMode.EXPANDABLE)
             mSuggestionStripView.setToolbarVisibility(false);
         mKeyboardSwitcher.onHideWindow();
@@ -1136,10 +1159,33 @@ public class LatinIME extends InputMethodService implements
         super.hideWindow();
     }
 
+    private void clearWindowBlurForHide() {
+        final Window window = getWindow() != null ? getWindow().getWindow() : null;
+        if (window != null) {
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                window.setBackgroundBlurRadius(0);
+            }
+        }
+    }
+
     @Override
     public void requestHideSelf(int flags) {
-        super.requestHideSelf(flags);
         Log.i(TAG, "requestHideSelf: " + flags);
+        if (mIsPlayingHideAnim) {
+            return;
+        }
+        if (isInputViewShown() && mKeyboardSwitcher.playHideAnimationIfNeeded(() -> {
+            mIsPlayingHideAnim = false;
+            mSkipHideAnimOnce = true;
+            super.requestHideSelf(flags);
+            return kotlin.Unit.INSTANCE;
+        })) {
+            mIsPlayingHideAnim = true;
+            clearWindowBlurForHide();
+            return;
+        }
+        super.requestHideSelf(flags);
     }
 
     @Override
