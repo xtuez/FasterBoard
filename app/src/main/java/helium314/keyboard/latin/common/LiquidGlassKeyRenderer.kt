@@ -7,28 +7,35 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Build
 import android.view.View
-import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.settings.Settings
+import kotlin.math.roundToInt
 
 /**
- * Prepares and caches the sharp and frosted wallpaper bitmaps scaled exactly to the keyboard frame.
+ * Pre-renders and caches wallpaper bitmaps scaled to the keyboard frame:
+ * - sharpBitmap: crisp center-cropped wallpaper (frameW x frameH)
+ * - bgBitmap: pre-rendered background blur controlled by Background blur intensity (0..100)
+ * - frostedBitmap: pre-rendered frosted blur for Liquid Glass keys controlled by Frosted (0..100)
  */
 class WallpaperGlassBackdrop(
-    private val sourceBitmap: Bitmap,
-    private val frameW: Int,
-    private val frameH: Int
+    sourceBitmap: Bitmap,
+    val frameW: Int,
+    val frameH: Int,
+    val bgBlurPercent: Int = 0,
+    val keyFrostPercent: Int = 0
 ) {
     val sharpBitmap: Bitmap
+    val bgBitmap: Bitmap
     val frostedBitmap: Bitmap
-    val sharpShader: BitmapShader
+    val bgShader: BitmapShader
     val frostedShader: BitmapShader
+    val sharpShader: BitmapShader get() = bgShader
 
     init {
-        // 1. Build sharpBitmap by center-cropping/scaling sourceBitmap
         val bw = sourceBitmap.width.toFloat()
         val bh = sourceBitmap.height.toFloat()
         val scale = maxOf(frameW / bw, frameH / bh)
@@ -44,84 +51,145 @@ class WallpaperGlassBackdrop(
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         sharpCanvas.drawBitmap(sourceBitmap, matrix, paint)
 
-        // 2. Build frostedBitmap without calling RenderNode (software safe)
-        val frostedW = maxOf(16, frameW / 5)
-        val frostedH = maxOf(16, frameH / 5)
-        var tempBmp = Bitmap.createScaledBitmap(sharpBitmap, frostedW, frostedH, true)
+        val safeBgBlur = bgBlurPercent.coerceIn(0, 100)
+        val safeKeyFrost = keyFrostPercent.coerceIn(0, 100)
 
-        // Fast 3-pass separable box blur (radius 3)
-        tempBmp = fastBoxBlur(tempBmp, 3)
-        tempBmp = fastBoxBlur(tempBmp, 3)
-        tempBmp = fastBoxBlur(tempBmp, 3)
-        frostedBitmap = tempBmp
-
-        sharpShader = BitmapShader(sharpBitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-        frostedShader = BitmapShader(frostedBitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-
-        val frostMatrix = Matrix().apply {
-            postScale(frameW.toFloat() / frostedW, frameH.toFloat() / frostedH)
+        bgBitmap = if (safeBgBlur <= 0) {
+            sharpBitmap
+        } else {
+            createPreRenderedBlur(sharpBitmap, frameW, frameH, safeBgBlur, maxRadiusRatio = 0.085f)
         }
-        frostedShader.setLocalMatrix(frostMatrix)
+
+        frostedBitmap = if (safeKeyFrost <= 0) {
+            bgBitmap
+        } else {
+            createPreRenderedBlur(bgBitmap, frameW, frameH, safeKeyFrost, maxRadiusRatio = 0.095f)
+        }
+
+        bgShader = BitmapShader(bgBitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            if (bgBitmap.width != frameW || bgBitmap.height != frameH) {
+                val m = Matrix()
+                m.postScale(frameW.toFloat() / bgBitmap.width, frameH.toFloat() / bgBitmap.height)
+                setLocalMatrix(m)
+            }
+        }
+
+        frostedShader = BitmapShader(frostedBitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            if (frostedBitmap.width != frameW || frostedBitmap.height != frameH) {
+                val m = Matrix()
+                m.postScale(frameW.toFloat() / frostedBitmap.width, frameH.toFloat() / frostedBitmap.height)
+                setLocalMatrix(m)
+            }
+        }
     }
 
-    private fun fastBoxBlur(src: Bitmap, radius: Int): Bitmap {
-        val w = src.width
-        val h = src.height
+    private fun createPreRenderedBlur(
+        src: Bitmap,
+        refW: Int,
+        refH: Int,
+        percent: Int,
+        maxRadiusRatio: Float
+    ): Bitmap {
+        val baseDim = minOf(refW, refH).coerceAtLeast(100)
+        val targetFullRadius = (percent / 100f) * (baseDim * maxRadiusRatio)
+        val downscale = when {
+            targetFullRadius < 4f -> 2
+            targetFullRadius < 12f -> 3
+            else -> 4
+        }
+        val targetW = maxOf(16, refW / downscale)
+        val targetH = maxOf(16, refH / downscale)
+        val scaled = if (src.width == targetW && src.height == targetH) {
+            src.copy(Bitmap.Config.ARGB_8888, true)
+        } else {
+            Bitmap.createScaledBitmap(src, targetW, targetH, true)
+        }
+        val passRadius = (targetFullRadius / downscale).roundToInt().coerceIn(1, 28)
+        fastBoxBlurInPlace(scaled, passRadius)
+        fastBoxBlurInPlace(scaled, passRadius)
+        fastBoxBlurInPlace(scaled, passRadius)
+        return scaled
+    }
+
+    private fun fastBoxBlurInPlace(bmp: Bitmap, radius: Int) {
+        val w = bmp.width
+        val h = bmp.height
+        if (w <= 1 || h <= 1 || radius <= 0) return
+
         val pixels = IntArray(w * h)
-        src.getPixels(pixels, 0, w, 0, 0, w, h)
-        val outPixels = IntArray(w * h)
+        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+        val temp = IntArray(w * h)
+        val div = radius * 2 + 1
 
-        // Horizontal pass
+        // Horizontal sliding-window pass
         for (y in 0 until h) {
-            val offset = y * w
+            val rowOff = y * w
+            var sumA = 0
+            var sumR = 0
+            var sumG = 0
+            var sumB = 0
+            for (i in -radius..radius) {
+                val p = pixels[rowOff + i.coerceIn(0, w - 1)]
+                sumA += (p ushr 24) and 0xFF
+                sumR += (p ushr 16) and 0xFF
+                sumG += (p ushr 8) and 0xFF
+                sumB += p and 0xFF
+            }
             for (x in 0 until w) {
-                var r = 0; var g = 0; var b = 0; var a = 0; var count = 0
-                for (dx in -radius..radius) {
-                    val nx = (x + dx).coerceIn(0, w - 1)
-                    val p = pixels[offset + nx]
-                    a += (p ushr 24) and 0xFF
-                    r += (p ushr 16) and 0xFF
-                    g += (p ushr 8) and 0xFF
-                    b += p and 0xFF
-                    count++
-                }
-                outPixels[offset + x] = ((a / count) shl 24) or ((r / count) shl 16) or ((g / count) shl 8) or (b / count)
+                temp[rowOff + x] = ((sumA / div) shl 24) or ((sumR / div) shl 16) or ((sumG / div) shl 8) or (sumB / div)
+                val pOut = pixels[rowOff + (x - radius).coerceIn(0, w - 1)]
+                val pIn = pixels[rowOff + (x + radius + 1).coerceIn(0, w - 1)]
+                sumA += ((pIn ushr 24) and 0xFF) - ((pOut ushr 24) and 0xFF)
+                sumR += ((pIn ushr 16) and 0xFF) - ((pOut ushr 16) and 0xFF)
+                sumG += ((pIn ushr 8) and 0xFF) - ((pOut ushr 8) and 0xFF)
+                sumB += (pIn and 0xFF) - (pOut and 0xFF)
             }
         }
-        // Vertical pass
+
+        // Vertical sliding-window pass
         for (x in 0 until w) {
+            var sumA = 0
+            var sumR = 0
+            var sumG = 0
+            var sumB = 0
+            for (i in -radius..radius) {
+                val p = temp[i.coerceIn(0, h - 1) * w + x]
+                sumA += (p ushr 24) and 0xFF
+                sumR += (p ushr 16) and 0xFF
+                sumG += (p ushr 8) and 0xFF
+                sumB += p and 0xFF
+            }
             for (y in 0 until h) {
-                var r = 0; var g = 0; var b = 0; var a = 0; var count = 0
-                for (dy in -radius..radius) {
-                    val ny = (y + dy).coerceIn(0, h - 1)
-                    val p = outPixels[ny * w + x]
-                    a += (p ushr 24) and 0xFF
-                    r += (p ushr 16) and 0xFF
-                    g += (p ushr 8) and 0xFF
-                    b += p and 0xFF
-                    count++
-                }
-                pixels[y * w + x] = ((a / count) shl 24) or ((r / count) shl 16) or ((g / count) shl 8) or (b / count)
+                pixels[y * w + x] = ((sumA / div) shl 24) or ((sumR / div) shl 16) or ((sumG / div) shl 8) or (sumB / div)
+                val pOut = temp[(y - radius).coerceIn(0, h - 1) * w + x]
+                val pIn = temp[(y + radius + 1).coerceIn(0, h - 1) * w + x]
+                sumA += ((pIn ushr 24) and 0xFF) - ((pOut ushr 24) and 0xFF)
+                sumR += ((pIn ushr 16) and 0xFF) - ((pOut ushr 16) and 0xFF)
+                sumG += ((pIn ushr 8) and 0xFF) - ((pOut ushr 8) and 0xFF)
+                sumB += (pIn and 0xFF) - (pOut and 0xFF)
             }
         }
-        val result = Bitmap.createBitmap(w, h, src.config ?: Bitmap.Config.ARGB_8888)
-        result.setPixels(pixels, 0, w, 0, 0, w, h)
-        return result
+
+        bmp.setPixels(pixels, 0, w, 0, 0, w, h)
     }
 
-    fun isValid() = !sharpBitmap.isRecycled && !frostedBitmap.isRecycled
+    fun isValid() = !sharpBitmap.isRecycled && !bgBitmap.isRecycled && !frostedBitmap.isRecycled
 
     fun recycle() {
-        sharpBitmap.recycle()
-        frostedBitmap.recycle()
+        if (frostedBitmap !== bgBitmap && frostedBitmap !== sharpBitmap && !frostedBitmap.isRecycled) {
+            frostedBitmap.recycle()
+        }
+        if (bgBitmap !== sharpBitmap && !bgBitmap.isRecycled) {
+            bgBitmap.recycle()
+        }
+        if (!sharpBitmap.isRecycled) {
+            sharpBitmap.recycle()
+        }
     }
 }
 
 class LiquidGlassKeyRenderer(private val density: Float) {
     private var backdrop: WallpaperGlassBackdrop? = null
-    private var backdropIdentity: Int = 0
-    private var frameW: Int = 0
-    private var frameH: Int = 0
 
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.BLACK
@@ -210,8 +278,9 @@ class LiquidGlassKeyRenderer(private val density: Float) {
                         u_frostedBg.eval(uvB).b
                     );
 
-                    // Thin frost in the middle, slightly clearer glossy refraction right at the bezel
-                    float localFrost = mix(u_frostAmount, 0.38, lensSlope);
+                    // Frosted blur di dalam tombol (0 = pure liquid glass, >0 = pre-rendered frosted wallpaper)
+                    // Tepi bevel sedikit lebih bening untuk refraksi optik, masking tombol tetap 100% tajam
+                    float localFrost = clamp(u_frostAmount * (1.0 - 0.25 * lensSlope), 0.0, 1.0);
                     half3 col = mix(sharpCol, frostCol, half(localFrost));
 
                     // Depth: subtle top-to-bottom body luminance & bottom inner thickness shadow
@@ -249,30 +318,27 @@ class LiquidGlassKeyRenderer(private val density: Float) {
         }
     }
 
-    fun updateBackdrop(sourceBitmap: Bitmap, w: Int, h: Int) {
-        val identity = System.identityHashCode(sourceBitmap)
-        if (backdropIdentity == identity && frameW == w && frameH == h && backdrop != null) {
-            return
-        }
-        backdrop?.recycle()
-        frameW = w
-        frameH = h
-        backdropIdentity = identity
-        backdrop = WallpaperGlassBackdrop(sourceBitmap, w, h)
-        fallbackPaint.shader = backdrop?.frostedShader
+    fun setBackdrop(newBackdrop: WallpaperGlassBackdrop?) {
+        if (backdrop === newBackdrop) return
+        backdrop = newBackdrop
+        fallbackPaint.shader = newBackdrop?.frostedShader
 
-        if (Build.VERSION.SDK_INT >= 33) {
+        if (Build.VERSION.SDK_INT >= 33 && newBackdrop != null) {
             (runtimeShader as? android.graphics.RuntimeShader)?.apply {
-                setInputShader("u_sharpBg", backdrop!!.sharpShader)
-                setInputShader("u_frostedBg", backdrop!!.frostedShader)
+                setInputShader("u_sharpBg", newBackdrop.bgShader)
+                setInputShader("u_frostedBg", newBackdrop.frostedShader)
                 setFloatUniform("u_alpha", 1.0f)
             }
         }
     }
 
-    fun isReady(): Boolean = backdrop != null
+    fun isReady(): Boolean = backdrop?.isValid() == true
 
     fun getBackdrop(): WallpaperGlassBackdrop? = backdrop
+
+    private fun resolveFrostMixAmount(bd: WallpaperGlassBackdrop): Float {
+        return if (bd.keyFrostPercent <= 0) 0f else (bd.keyFrostPercent / 15f).coerceIn(0.35f, 1.0f)
+    }
 
     companion object {
         @JvmStatic
@@ -349,7 +415,7 @@ class LiquidGlassKeyRenderer(private val density: Float) {
             rs.setFloatUniform("u_bevelWidth", 7.5f * density)
             rs.setFloatUniform("u_refractionStrength", 7.5f * density)
             rs.setFloatUniform("u_dispersion", 1.0f * density)
-            rs.setFloatUniform("u_frostAmount", 0.74f)
+            rs.setFloatUniform("u_frostAmount", resolveFrostMixAmount(bd))
             rs.setFloatUniform("u_pressed", if (isPressed) 1f else 0f)
             rs.setFloatUniform("u_alpha", alpha)
 
@@ -440,11 +506,10 @@ class LiquidGlassKeyRenderer(private val density: Float) {
             rs.setFloatUniform("u_bevelWidth", 7.5f * density)
             rs.setFloatUniform("u_refractionStrength", 7.5f * density)
             rs.setFloatUniform("u_dispersion", 1.0f * density)
-            rs.setFloatUniform("u_frostAmount", 0.74f)
+            rs.setFloatUniform("u_frostAmount", resolveFrostMixAmount(bd))
             rs.setFloatUniform("u_pressed", if (isPressed) 1f else 0f)
             rs.setFloatUniform("u_alpha", 1.0f)
 
-            // Adjust tint based on key type
             val tr = Color.red(tintColor) / 255f
             val tg = Color.green(tintColor) / 255f
             val tb = Color.blue(tintColor) / 255f
@@ -460,18 +525,14 @@ class LiquidGlassKeyRenderer(private val density: Float) {
             tempPath.offset(keyRect.left, keyRect.top)
             canvas.restore()
         } else {
-            // API < 33 fallback or software canvas
             canvas.save()
-            // Adjust matrix so frosted wallpaper aligns with key origin
             canvas.translate(keyRect.left - keyOriginInFrameX, keyRect.top - keyOriginInFrameY)
             tempPath.offset(keyOriginInFrameX - keyRect.left, keyOriginInFrameY - keyRect.top)
 
-            // Software safe path: draw frosted shader inside the squircle path
             fallbackPaint.color = Color.WHITE
             fallbackPaint.shader = bd.frostedShader
             canvas.drawPath(tempPath, fallbackPaint)
 
-            // Subtle frosted tint
             val ta = if (isFunctionalOrAction) 0.17f else 0.12f
             fallbackPaint.color = Color.argb((ta * 255).toInt(), Color.red(tintColor), Color.green(tintColor), Color.blue(tintColor))
             fallbackPaint.shader = null
@@ -534,7 +595,9 @@ class LiveGlassLensRenderer(private val density: Float) {
         val tr = Color.red(tintColor) / 255f
         val tg = Color.green(tintColor) / 255f
         val tb = Color.blue(tintColor) / 255f
-        val hasSharpWallpaper = sharpBitmap != null && !sharpBitmap.isRecycled && sv.mWallpaperLiquidGlass
+        val bd = helium314.keyboard.keyboard.KeyboardSwitcher.getInstance().mainKeyboardView?.getLiquidGlassRenderer()?.getBackdrop()
+        val hasWallpaper = (bd != null && bd.isValid()) || (sharpBitmap != null && !sharpBitmap.isRecycled)
+        val frostPct = sv.mWallpaperLiquidGlassFrosted.coerceIn(0, 100) / 100f
         val pad = kotlin.math.ceil(16f * density)
         val brX = bottomRow.x
         val brY = bottomRow.y
@@ -546,7 +609,6 @@ class LiveGlassLensRenderer(private val density: Float) {
             if (tempRect.width() <= 1f || tempRect.height() <= 1f) continue
             tempRect.offset(brX, brY)
 
-            // Ikuti animasi pegas / tekan tombol secara real-time
             bottomRow.getKeySpringTransform(key, tempTransform)
             val s = tempTransform[0]
             val ox = tempTransform[1]
@@ -563,7 +625,6 @@ class LiveGlassLensRenderer(private val density: Float) {
             val isPressed = key.isPressed
             val isFunc = key.hasFunctionalBackground() || key.hasActionKeyBackground()
 
-            // 1. Bayangan depth tipis di bawah tombol kaca
             shadowPaint.alpha = if (isPressed) 14 else 26
             tempPath.reset()
             if (isSquircle || isRounded) {
@@ -581,7 +642,6 @@ class LiveGlassLensRenderer(private val density: Float) {
             }
             canvas.drawPath(tempPath, shadowPaint)
 
-            // 2. Siapkan RenderNode & RuntimeShader per tombol
             while (keyNodes.size <= slot) {
                 keyNodes.add(android.graphics.RenderNode("LiveBottomGlassKey_${keyNodes.size}"))
                 keyShaders.add(createLiveShader())
@@ -600,8 +660,16 @@ class LiveGlassLensRenderer(private val density: Float) {
             node.setPosition(0, 0, nodeW, nodeH)
             val rc = node.beginRecording()
             rc.translate(-nodeL.toFloat(), -nodeT.toFloat())
-            if (hasSharpWallpaper) {
-                rc.drawBitmap(sharpBitmap!!, -frameOffsetX, -frameOffsetY, null)
+            if (bd != null && bd.isValid()) {
+                val dst = Rect(
+                    (-frameOffsetX).roundToInt(),
+                    (-frameOffsetY).roundToInt(),
+                    (-frameOffsetX + bd.frameW).roundToInt(),
+                    (-frameOffsetY + bd.frameH).roundToInt()
+                )
+                rc.drawBitmap(bd.bgBitmap, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+            } else if (sharpBitmap != null && !sharpBitmap.isRecycled) {
+                rc.drawBitmap(sharpBitmap, -frameOffsetX, -frameOffsetY, null)
             }
             rc.drawRenderNode(underlayNode as android.graphics.RenderNode)
             node.endRecording()
@@ -613,12 +681,12 @@ class LiveGlassLensRenderer(private val density: Float) {
             rs.setFloatUniform("u_bevelWidth", 8.5f * density)
             rs.setFloatUniform("u_refractionStrength", 9.5f * density)
             rs.setFloatUniform("u_dispersion", 1.3f * density)
-            rs.setFloatUniform("u_frostAmount", 0.62f)
-            rs.setFloatUniform("u_frostRadius", 3.4f * density)
+            rs.setFloatUniform("u_frostAmount", if (frostPct > 0f) (0.30f + 0.70f * frostPct) else 0f)
+            rs.setFloatUniform("u_frostRadius", (frostPct * 7.5f) * density)
             rs.setFloatUniform("u_pressed", if (isPressed) 1f else 0f)
             rs.setFloatUniform("u_highlightStrength", 1.0f)
             rs.setFloatUniform("u_sweepGlow", 0.0f)
-            val ta = if (hasSharpWallpaper) (if (isFunc) 0.16f else 0.11f) else (if (isFunc) 0.24f else 0.18f)
+            val ta = if (hasWallpaper) (if (isFunc) 0.16f else 0.11f) else (if (isFunc) 0.24f else 0.18f)
             rs.setFloatUniform("u_tintColor", tr, tg, tb, ta)
 
             node.setRenderEffect(android.graphics.RenderEffect.createRuntimeShaderEffect(rs, "content"))
@@ -658,7 +726,6 @@ class LiveGlassLensRenderer(private val density: Float) {
         val fadeToOpen = 1f - t * t
         val slideWave = kotlin.math.sin(t * Math.PI).toFloat()
 
-        // Bayangan depth saat spacebar sedang meluncur membesar
         if (fadeToOpen > 0.02f) {
             shadowPaint.alpha = (28f * fadeToOpen).toInt()
             tempPath.reset()
@@ -671,7 +738,8 @@ class LiveGlassLensRenderer(private val density: Float) {
         }
 
         val sv = Settings.getValues()
-        val hasSharpWallpaper = sharpBitmap != null && !sharpBitmap.isRecycled && sv.mWallpaperLiquidGlass
+        val bd = helium314.keyboard.keyboard.KeyboardSwitcher.getInstance().mainKeyboardView?.getLiquidGlassRenderer()?.getBackdrop()
+        val hasWallpaper = (bd != null && bd.isValid()) || (sharpBitmap != null && !sharpBitmap.isRecycled)
         val tintColor = sv.mColors.get(ColorType.KEY_BACKGROUND)
         val tr = Color.red(tintColor) / 255f
         val tg = Color.green(tintColor) / 255f
@@ -679,8 +747,16 @@ class LiveGlassLensRenderer(private val density: Float) {
 
         node.setPosition(0, 0, width, height)
         val rc = node.beginRecording()
-        if (hasSharpWallpaper) {
-            rc.drawBitmap(sharpBitmap!!, -frameOffsetX, -frameOffsetY, null)
+        if (bd != null && bd.isValid()) {
+            val dst = Rect(
+                (-frameOffsetX).roundToInt(),
+                (-frameOffsetY).roundToInt(),
+                (-frameOffsetX + bd.frameW).roundToInt(),
+                (-frameOffsetY + bd.frameH).roundToInt()
+            )
+            rc.drawBitmap(bd.bgBitmap, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+        } else if (sharpBitmap != null && !sharpBitmap.isRecycled) {
+            rc.drawBitmap(sharpBitmap, -frameOffsetX, -frameOffsetY, null)
         }
         if (backdropNode != null) {
             rc.drawRenderNode(backdropNode as android.graphics.RenderNode)
@@ -688,13 +764,13 @@ class LiveGlassLensRenderer(private val density: Float) {
         drawer.draw(rc)
         node.endRecording()
 
-        // Profil refraksi ala iOS 27 Lock Screen slide-up: kuat di tepi meluncur lalu melandai bersih di t=1
+        val frostPct = sv.mWallpaperLiquidGlassFrosted.coerceIn(0, 100) / 100f
         val bevelW = (7.5f * fadeToOpen + 19.0f * slideWave) * density
         val refractStr = (7.5f * fadeToOpen + 21.0f * slideWave) * density
         val dispStr = (1.0f * fadeToOpen + 2.6f * slideWave) * density
-        val frostAmt = (0.74f * (1f - t) * (1f - t) + 0.16f * slideWave).coerceIn(0f, 0.82f)
-        val frostRad = (3.4f + 1.8f * slideWave) * density
-        val tintA = (if (hasSharpWallpaper) 0.12f else 0.18f) * fadeToOpen
+        val frostAmt = (frostPct * (1f - t) * (1f - t) + 0.16f * slideWave).coerceIn(0f, 0.85f)
+        val frostRad = (frostPct * 5.0f + 1.8f * slideWave) * density
+        val tintA = (if (hasWallpaper) 0.12f else 0.18f) * fadeToOpen
 
         rs.setFloatUniform("u_rect", revealRect.left, revealRect.top, revealRect.right, revealRect.bottom)
         rs.setFloatUniform("u_bounds", width.toFloat(), height.toFloat())
@@ -785,7 +861,7 @@ class LiveGlassLensRenderer(private val density: Float) {
                     sharpCol = sG;
                 }
 
-                float localFrost = clamp(u_frostAmount * (1.0 - 0.45 * lensSlope), 0.0, 1.0);
+                float localFrost = clamp(u_frostAmount * (1.0 - 0.30 * lensSlope), 0.0, 1.0);
                 half4 col = sharpCol;
                 if (localFrost > 0.01 && u_frostRadius > 0.5) {
                     float fr = u_frostRadius;

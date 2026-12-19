@@ -21,6 +21,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodSubtype
 import android.widget.HorizontalScrollView
 import android.widget.Toast
+import androidx.core.view.doOnPreDraw
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import helium314.keyboard.event.Event
@@ -315,7 +316,7 @@ class KeyboardSwitcher private constructor() {
         } else 0
 
         var visibleTopY = inputHeight - (if (visibleKeyboardView.isShown) visibleKeyboardView.height else 0) - stripHeight - translateBarHeight + negativePaddingPx
-        if (Settings.getValues().mIsFloatingKeyboard)
+        if (Settings.getValues().mIsFloatingKeyboard || isTogglingFloating)
             visibleTopY = themeContext.resources.displayMetrics.heightPixels
 
         if (hasSuggestionStripView()) {
@@ -325,12 +326,12 @@ class KeyboardSwitcher private constructor() {
 
         // Need to set expanded touchable region only if a keyboard view is being shown.
         // When using a floating keyboard and the showToolbarOnly setting, the wrapper view may be hidden but we still have a view
-        if (visibleKeyboardView.isShown || (Settings.getValues().mIsFloatingKeyboard && inputView.root.isShown)) {
+        if (visibleKeyboardView.isShown || ((Settings.getValues().mIsFloatingKeyboard || isTogglingFloating) && inputView.root.isShown)) {
             var touchLeft = 0
             var touchTop = if (isShowingPopupKeysPanel) 0 else visibleTopY
             var touchRight = visibleKeyboardView.width
             var touchBottom = inputHeight + EXTENDED_TOUCHABLE_REGION_HEIGHT // Extend touchable region below the keyboard.
-            if (Settings.getValues().mIsFloatingKeyboard) {
+            if (Settings.getValues().mIsFloatingKeyboard || isTogglingFloating) {
                 touchLeft = 0
                 touchTop = 0
                 touchRight = inputView.root.width.takeIf { it > 0 } ?: Settings.getValues().mFloatingWidth
@@ -417,6 +418,7 @@ class KeyboardSwitcher private constructor() {
 
     private var suppressLayoutTransition = false
     private var isWindowCurrentlyShown = false
+    private var isTogglingFloating = false
 
     fun prepareEntranceAnimationIfNeeded() {
         if (!isWindowCurrentlyShown && Settings.getValues().mKeyboardAnimationIn == Settings.KEYBOARD_ANIM_IN_FLYME_ALIVE) {
@@ -461,7 +463,32 @@ class KeyboardSwitcher private constructor() {
         }
     }
 
+    private fun setFloatingTransitionWindowBlur(enabled: Boolean) {
+        helium314.keyboard.latin.utils.suppressWindowBlurForTransition = !enabled
+        val window = latinIME.window?.window ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val hasCustomWallpaper = Settings.hasActiveUserBackgroundImage(latinIME)
+            val radius = if (enabled && !hasCustomWallpaper) Settings.getValues().mGlassBlurRadius else 0
+            window.setBackgroundBlurRadius(radius)
+        }
+        if (enabled) {
+            inputView?.root?.let { helium314.keyboard.latin.utils.updateWindowBlurMaskForFloating(it) }
+        }
+    }
+
     fun onHideWindow() {
+        FloatingKeyboardUtils.dismissResizePopup()
+        if (isTogglingFloating) {
+            isTogglingFloating = false
+            helium314.keyboard.latin.utils.FlymeOpticsAnimator.cancelMorphOverlay()
+            updateSoftInputWindowLayoutParameters()
+            inputView?.root?.let { root ->
+                if (Settings.getValues().mIsFloatingKeyboard) FloatingKeyboardUtils.setFloating(root)
+                else FloatingKeyboardUtils.disableFloating(root)
+                root.alpha = 1f
+            }
+            setFloatingTransitionWindowBlur(true)
+        }
         latinIME.closeLocalTranslateBar()
         layoutTransitionAnimator?.cancel()
         inputView?.root?.cancelPasteParticleAnimation()
@@ -951,21 +978,137 @@ class KeyboardSwitcher private constructor() {
         }
 
         override fun setFloatingKeyboardEnabled(enabled: Boolean) {
+            if (isTogglingFloating) return
             val inputView = inputView ?: return
-            val changed = enabled != Settings.getValues().mIsFloatingKeyboard
-            if (changed) {
-                // mIsFloatingKeyboard is always disabled when device is locked, and we shouldn't mess up the setting
-                setFloatingKeyboardEnabled(themeContext, enabled)
-                reloadKeyboard()
+            val wasFloating = Settings.getValues().mIsFloatingKeyboard
+            val changed = enabled != wasFloating
+            val frameRoot = inputView.mainKeyboardFrame.root
+
+            val applyFloatingStateSync = {
+                if (changed) {
+                    // mIsFloatingKeyboard is always disabled when device is locked, and we shouldn't mess up the setting
+                    setFloatingKeyboardEnabled(themeContext, enabled)
+                    reloadKeyboard()
+                }
+                updateSoftInputWindowLayoutParameters()
+                if (enabled) FloatingKeyboardUtils.setFloating(inputView.root)
+                else FloatingKeyboardUtils.disableFloating(inputView.root)
+                setBackgroundGatheringIndicatorPosition()
             }
-            updateSoftInputWindowLayoutParameters()
-            if (enabled) FloatingKeyboardUtils.setFloating(inputView.root)
-            else FloatingKeyboardUtils.disableFloating(inputView.root)
-            setBackgroundGatheringIndicatorPosition()
-            inputView.root.post {
+
+            if (!changed || !frameRoot.isShown) {
+                applyFloatingStateSync()
+                inputView.root.post {
+                    inputView.root.updateLiquidGlassAppearance()
+                    inputView.root.requestApplyInsets()
+                    inputView.root.requestLayout()
+                }
+                return
+            }
+
+            val window = latinIME.window?.window
+            val cornerRadiusDp = Settings.getValues().mGlassCornerRadius.toFloat()
+            val oldSnapshot = if (window != null) {
+                helium314.keyboard.latin.utils.FlymeOpticsAnimator.captureSnapshot(
+                    frameRoot, cornerRadiusDp, wasFloating
+                )
+            } else null
+
+            isTogglingFloating = true
+            FloatingKeyboardUtils.dismissResizePopup()
+            val session = if (window != null && oldSnapshot != null) {
+                helium314.keyboard.latin.utils.FlymeOpticsAnimator.prepareWindowMorphOverlay(window, oldSnapshot)
+            } else null
+
+            if (session == null) {
+                isTogglingFloating = false
+                applyFloatingStateSync()
+                inputView.root.post {
+                    inputView.root.updateLiquidGlassAppearance()
+                    inputView.root.requestApplyInsets()
+                    inputView.root.requestLayout()
+                }
+                return
+            }
+
+            val restoreFinalWindow = {
+                isTogglingFloating = false
+                helium314.keyboard.latin.utils.suppressWindowBlurForTransition = false
+                updateSoftInputWindowLayoutParameters()
+                if (enabled) FloatingKeyboardUtils.setFloating(inputView.root, updateWindow = true)
+                else FloatingKeyboardUtils.disableFloating(inputView.root)
+                inputView.root.alpha = 1f
+                frameRoot.alpha = 1f
                 inputView.root.updateLiquidGlassAppearance()
                 inputView.root.requestApplyInsets()
                 inputView.root.requestLayout()
+                setFloatingTransitionWindowBlur(true)
+            }
+
+            // Overlay sudah terpasang di Frame 0 -> sembunyikan keyboard asli dan ukur layout baru di lebar target tanpa mengubah window
+            setFloatingTransitionWindowBlur(false)
+            inputView.root.alpha = 0f
+
+            setFloatingKeyboardEnabled(themeContext, enabled)
+            reloadKeyboard()
+            if (enabled) FloatingKeyboardUtils.setFloating(inputView.root, updateWindow = false)
+            else FloatingKeyboardUtils.disableFloating(inputView.root)
+            setBackgroundGatheringIndicatorPosition()
+            inputView.root.updateLiquidGlassAppearance()
+            inputView.root.requestApplyInsets()
+            inputView.root.requestLayout()
+
+            frameRoot.doOnPreDraw {
+                if (this@KeyboardSwitcher.inputView !== inputView || !isTogglingFloating) {
+                    helium314.keyboard.latin.utils.FlymeOpticsAnimator.cancelMorphOverlay()
+                    restoreFinalWindow()
+                    isTogglingFloating = false
+                    return@doOnPreDraw
+                }
+                val newCornerRadiusDp = Settings.getValues().mGlassCornerRadius.toFloat()
+                val newSnapshot = helium314.keyboard.latin.utils.FlymeOpticsAnimator.captureSnapshot(
+                    frameRoot, newCornerRadiusDp, enabled
+                )
+                if (newSnapshot == null) {
+                    helium314.keyboard.latin.utils.FlymeOpticsAnimator.cancelMorphOverlay()
+                    restoreFinalWindow()
+                    isTogglingFloating = false
+                    return@doOnPreDraw
+                }
+
+                val rootLoc = IntArray(2)
+                val frameLoc = IntArray(2)
+                inputView.root.getLocationInWindow(rootLoc)
+                frameRoot.getLocationInWindow(frameLoc)
+                val frameOffsetX = (frameLoc[0] - rootLoc[0]).toFloat()
+                val frameOffsetY = (frameLoc[1] - rootLoc[1]).toFloat()
+
+                val targetOverlayLeft: Float
+                val targetOverlayTop: Float
+                if (enabled) {
+                    val (winX, winY) = FloatingKeyboardUtils.computeFloatingPosition(inputView.root)
+                    targetOverlayLeft = winX + frameOffsetX
+                    targetOverlayTop = winY + frameOffsetY
+                } else {
+                    val overlayH = session.overlayRoot.height.takeIf { it > 0 }
+                        ?: inputView.root.resources.displayMetrics.heightPixels
+                    targetOverlayLeft = frameOffsetX
+                    targetOverlayTop = (overlayH - inputView.root.height) + frameOffsetY
+                }
+
+                helium314.keyboard.latin.utils.FlymeOpticsAnimator.startWindowMorphAnimation(
+                    session = session,
+                    newSnapshot = newSnapshot,
+                    targetOverlayLeft = targetOverlayLeft,
+                    targetOverlayTop = targetOverlayTop,
+                    durationMs = 920L,
+                    onRestoreWindow = {
+                        restoreFinalWindow()
+                    },
+                    onComplete = {
+                        isTogglingFloating = false
+                    }
+                )
             }
         }
 

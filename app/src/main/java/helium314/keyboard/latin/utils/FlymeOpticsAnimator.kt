@@ -3,22 +3,42 @@ package helium314.keyboard.latin.utils
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Path
 import android.graphics.RenderEffect
+import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
 import android.provider.Settings as AndroidSettings
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
+import android.view.animation.LinearInterpolator
 import android.view.animation.PathInterpolator
+import android.widget.FrameLayout
 import androidx.core.view.doOnPreDraw
+import helium314.keyboard.latin.common.SquircleKeyDrawable
+import kotlin.math.PI
+import kotlin.math.hypot
 import kotlin.math.pow
+import kotlin.math.sin
 
 object FlymeOpticsAnimator {
     private const val SHADER_SRC = """
         uniform shader contents;
         uniform float2 resolution;
         uniform float progress;
+        uniform float2 stretchDir;
+        uniform float stretchAmount;
+        uniform float minRadiusPx;
+        uniform float opaqueAtZero;
 
         half4 main(float2 fragCoord) {
             float maxDim = max(resolution.x, resolution.y);
@@ -28,17 +48,40 @@ object FlymeOpticsAnimator {
 
             float p = clamp(progress, 0.0, 1.0);
 
-            float centerY = mix(0.47, 0.50, p);
+            float startCenterY = (opaqueAtZero > 0.5) ? 0.50 : 0.47;
+            float centerY = mix(startCenterY, 0.50, p);
             float2 c = float2(resolution.x * 0.5, resolution.y * centerY);
             float2 delta = fragCoord - c;
-            float r = length(delta / maxDim);
+            float2 pNorm = delta / maxDim;
 
-            // Hitung jarak sudut terjauh secara presisi agar bulatan selesai pas di p = 1.0 (sinkron dengan scale & warp)
+            // Hitung radius dasar lebih dulu agar taper ekor meteor proporsional terhadap ukuran bola
+            float aa = 1.5 / maxDim;
             float2 halfSpan = float2(resolution.x * 0.5, max(c.y, resolution.y - c.y));
-            float maxCornerR = length(halfSpan / maxDim) + 0.035;
-            float radius = mix(0.11, maxCornerR, p);
+            float maxCornerR = length(halfSpan / maxDim) + aa * 2.0 + 0.005;
+            float minR = (minRadiusPx > 0.0) ? (minRadiusPx / maxDim) : 0.11;
+            float radius = mix(minR, maxCornerR, p);
 
-            float edge = 1.0 - smoothstep(radius - 0.03, radius, r);
+            // Bentuk meteor mengikuti arah gerak (stretchDir), hanya aktif saat orb meluncur:
+            // depan tumpul kompak, badan makin pipih sesuai jarak, ekor meruncing ke belakang
+            float2 pStretched = pNorm;
+            if (stretchAmount > 0.001) {
+                float along = dot(pNorm, stretchDir);
+                float2 perpVec = pNorm - stretchDir * along;
+
+                float sFront = max(1.0 - stretchAmount * 0.16, 0.72);
+                float sBack = 1.0 + stretchAmount * 1.25;
+                float mappedAlong = (along >= 0.0) ? (along / sFront) : (along / sBack);
+
+                float baseSlim = max(1.0 - stretchAmount * 0.42, 0.45);
+                float tailFrac = clamp(-mappedAlong / max(radius, 0.001), 0.0, 1.0);
+                float tailTaper = max(1.0 - stretchAmount * 0.48 * (tailFrac * tailFrac), 0.30);
+                float perpScale = max(baseSlim * tailTaper, 0.20);
+
+                pStretched = stretchDir * mappedAlong + perpVec / perpScale;
+            }
+            float r = length(pStretched);
+
+            float edge = 1.0 - smoothstep(radius - aa, radius + aa, r);
             if (edge <= 0.001) {
                 return half4(0.0);
             }
@@ -46,41 +89,390 @@ object FlymeOpticsAnimator {
             float inv = max(1.0 - p, 0.0);
             float warpStrength = pow(inv, 1.15);
 
-            // Exact AE Optics Compensation (Reverse Lens Distortion = ON):
-            // atan(rs) / rs -> tengah cekung/masuk, tepi ketarik keluar secara radial (tunnel)
-            // Nilainya selalu <= 1.0 sehingga mustahil keluar batas frame (bebas stretchy edges)
+            // Reverse optics compensation (atan(rs) / rs)
             float rn = clamp(r / max(radius, 0.001), 0.0, 1.0);
             float rs = rn * (4.8 * warpStrength);
             float optics = (rs > 0.0001) ? (atan(rs) / rs) : 1.0;
 
-            // Combo scale dari gede (1/0.68 = ~1.47x) di dalam bulatan menuju normal (1.0x)
             float scaleInv = mix(1.0, 0.68, warpStrength);
             float warp = optics * scaleInv;
 
-            // RGB split mengarah ke dalam mengikuti kelengkungan cekung tanpa keluar batas
+            float2 sampleDelta = (stretchAmount > 0.001)
+                ? mix(delta, pStretched * maxDim, 0.55)
+                : delta;
+
             float chroma = warpStrength * (rn * rn) * 0.085;
-            float2 coordR = c + delta * warp;
-            float2 coordG = c + delta * max(0.0, warp - chroma * 0.5);
-            float2 coordB = c + delta * max(0.0, warp - chroma);
+            float2 coordR = c + sampleDelta * warp;
+            float2 coordG = c + sampleDelta * max(0.0, warp - chroma * 0.5);
+            float2 coordB = c + sampleDelta * max(0.0, warp - chroma);
 
             half4 cR = contents.eval(coordR);
             half4 cG = contents.eval(coordG);
             half4 cB = contents.eval(coordB);
             half4 color = half4(cR.r, cG.g, cB.b, cG.a);
 
-            float rim = smoothstep(radius - 0.04, radius - 0.004, r) * warpStrength * 0.55;
-            float glassShade = 1.0 - (rn * rn * 0.18 * warpStrength);
-            color.rgb = color.rgb * half(glassShade) + half3(rim) * color.a;
-
-            float alpha = smoothstep(0.0, 0.08, p);
+            float alpha = (opaqueAtZero > 0.5) ? 1.0 : smoothstep(0.0, 0.08, p);
             color *= (edge * alpha);
             return color;
         }
     """
 
-    private var currentAnimator: ValueAnimator? = null
+    class MorphSnapshot(
+        val renderNode: RenderNode?,
+        val bitmap: Bitmap?,
+        val screenLeft: Int,
+        val screenTop: Int,
+        val width: Int,
+        val height: Int
+    ) {
+        fun release() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                renderNode?.discardDisplayList()
+            }
+            bitmap?.recycle()
+        }
+    }
 
-    fun playIn(view: View) {
+    private class SnapshotView(
+        context: Context,
+        private val snapshot: MorphSnapshot
+    ) : View(context) {
+        override fun onDraw(canvas: Canvas) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                && snapshot.renderNode != null
+                && canvas.isHardwareAccelerated
+            ) {
+                canvas.drawRenderNode(snapshot.renderNode)
+            } else {
+                val bmp = snapshot.bitmap
+                if (bmp != null && !bmp.isRecycled) {
+                    canvas.drawBitmap(bmp, 0f, 0f, null)
+                }
+            }
+        }
+    }
+
+    private var currentAnimator: ValueAnimator? = null
+    private var activeOverlayRoot: FrameLayout? = null
+    private var activeOldSnapshot: MorphSnapshot? = null
+    private var activeNewSnapshot: MorphSnapshot? = null
+    private var pendingPreDrawListener: android.view.ViewTreeObserver.OnPreDrawListener? = null
+
+    fun captureSnapshot(view: View, cornerRadiusDp: Float, isFloating: Boolean): MorphSnapshot? {
+        val w = view.width
+        val h = view.height
+        if (w <= 0 || h <= 0) return null
+
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+
+        val cornerRadiusPx = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP, cornerRadiusDp, view.resources.displayMetrics
+        )
+        val clipPath = if (cornerRadiusPx > 0f) {
+            Path().apply {
+                SquircleKeyDrawable.buildSquirclePath(
+                    this, 0f, 0f, w.toFloat(), h.toFloat(),
+                    cornerRadiusPx, SquircleKeyDrawable.DEFAULT_SMOOTHING, isFloating
+                )
+            }
+        } else null
+
+        // Selalu salin ke Bitmap sendiri agar piksel keyboard lama benar-benar beku
+        // dan tidak ikut berubah saat MainKeyboardView menggambar ulang buffer untuk layout baru
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        if (clipPath != null) c.clipPath(clipPath)
+        view.draw(c)
+        return MorphSnapshot(null, bmp, loc[0], loc[1], w, h)
+    }
+
+    class WindowMorphSession internal constructor(
+        val window: Window,
+        val overlayRoot: FrameLayout,
+        val oldSnapshot: MorphSnapshot,
+        val oldLayer: View
+    )
+
+    /**
+     * Pasang snapshot keyboard lama di Frame 0 langsung di decorView (tanpa jeda/kedip)
+     * sambil memperluas window IME sementara ke fullscreen.
+     */
+    fun prepareWindowMorphOverlay(
+        window: Window,
+        oldSnapshot: MorphSnapshot
+    ): WindowMorphSession? {
+        cancelMorphOverlay()
+
+        val decorView = window.decorView as? ViewGroup
+        val durationScale = AndroidSettings.Global.getFloat(
+            window.context.contentResolver,
+            AndroidSettings.Global.ANIMATOR_DURATION_SCALE,
+            1f
+        )
+        if (decorView == null || durationScale == 0f) {
+            oldSnapshot.release()
+            return null
+        }
+
+        activeOldSnapshot = oldSnapshot
+
+        val animLp = WindowManager.LayoutParams().apply {
+            copyFrom(window.attributes)
+            width = WindowManager.LayoutParams.MATCH_PARENT
+            height = WindowManager.LayoutParams.MATCH_PARENT
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+        }
+        window.attributes = animLp
+
+        val ctx = decorView.context
+        val initLoc = IntArray(2)
+        decorView.getLocationOnScreen(initLoc)
+
+        val overlayRoot = FrameLayout(ctx).apply {
+            clipChildren = false
+            clipToPadding = false
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+        val oldLayer = SnapshotView(ctx, oldSnapshot).apply {
+            visibility = View.VISIBLE
+            alpha = 1f
+            translationX = (oldSnapshot.screenLeft - initLoc[0]).toFloat()
+            translationY = (oldSnapshot.screenTop - initLoc[1]).toFloat()
+        }
+        overlayRoot.addView(oldLayer, FrameLayout.LayoutParams(oldSnapshot.width, oldSnapshot.height))
+        decorView.addView(
+            overlayRoot,
+            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        activeOverlayRoot = overlayRoot
+
+        // Kunci posisi oldLayer di setiap pre-draw selama window masih menyelesaikan relayout ke fullscreen
+        val loc = IntArray(2)
+        val listener = android.view.ViewTreeObserver.OnPreDrawListener {
+            if (activeOverlayRoot === overlayRoot) {
+                overlayRoot.getLocationOnScreen(loc)
+                oldLayer.translationX = (oldSnapshot.screenLeft - loc[0]).toFloat()
+                oldLayer.translationY = (oldSnapshot.screenTop - loc[1]).toFloat()
+            }
+            true
+        }
+        pendingPreDrawListener = listener
+        overlayRoot.viewTreeObserver.addOnPreDrawListener(listener)
+
+        return WindowMorphSession(window, overlayRoot, oldSnapshot, oldLayer)
+    }
+
+    /**
+     * Mulai 1 animasi kontinu penuh di overlay yang sudah terpasang.
+     */
+    fun startWindowMorphAnimation(
+        session: WindowMorphSession,
+        newSnapshot: MorphSnapshot,
+        targetOverlayLeft: Float,
+        targetOverlayTop: Float,
+        durationMs: Long = 620L,
+        onRestoreWindow: () -> Unit,
+        onComplete: () -> Unit
+    ) {
+        if (activeOverlayRoot !== session.overlayRoot) {
+            newSnapshot.release()
+            onRestoreWindow()
+            onComplete()
+            return
+        }
+
+        val durationScale = AndroidSettings.Global.getFloat(
+            session.window.context.contentResolver,
+            AndroidSettings.Global.ANIMATOR_DURATION_SCALE,
+            1f
+        )
+        if (durationScale == 0f) {
+            newSnapshot.release()
+            onRestoreWindow()
+            cancelMorphOverlay()
+            onComplete()
+            return
+        }
+
+        activeNewSnapshot?.release()
+        activeNewSnapshot = newSnapshot
+
+        val overlayRoot = session.overlayRoot
+        val oldSnapshot = session.oldSnapshot
+        val oldLayer = session.oldLayer
+        val newLayer = SnapshotView(overlayRoot.context, newSnapshot).apply {
+            visibility = View.INVISIBLE
+            alpha = 0f
+        }
+        overlayRoot.addView(newLayer, FrameLayout.LayoutParams(newSnapshot.width, newSnapshot.height))
+
+        pendingPreDrawListener?.let {
+            if (overlayRoot.viewTreeObserver.isAlive) {
+                overlayRoot.viewTreeObserver.removeOnPreDrawListener(it)
+            }
+        }
+        pendingPreDrawListener = null
+
+        val overlayLoc = IntArray(2)
+        overlayRoot.getLocationOnScreen(overlayLoc)
+
+        val oldW = oldSnapshot.width.toFloat()
+        val oldH = oldSnapshot.height.toFloat()
+        val newW = newSnapshot.width.toFloat()
+        val newH = newSnapshot.height.toFloat()
+
+        val initOldCx = (oldSnapshot.screenLeft - overlayLoc[0]) + oldW * 0.5f
+        val initOldCy = (oldSnapshot.screenTop - overlayLoc[1]) + oldH * 0.5f
+        val newCx = targetOverlayLeft + newW * 0.5f
+        val newCy = targetOverlayTop + newH * 0.5f
+
+        val initDx = newCx - initOldCx
+        val initDy = newCy - initOldCy
+        val dist = hypot(initDx.toDouble(), initDy.toDouble()).toFloat()
+        val dirX = if (dist > 1f) initDx / dist else 0f
+        val dirY = if (dist > 1f) initDy / dist else 0f
+
+        val refDim = minOf(maxOf(oldW, oldH), maxOf(newW, newH))
+        val orbRadiusPx = refDim * 0.125f
+        // Skala proporsional terhadap jarak: makin jauh posisi tujuan, bola makin kecil & pipih saat meluncur
+        val travelFactor = (dist / (refDim * 1.15f)).coerceIn(0f, 1f)
+        val maxStretch = travelFactor * 0.82f
+        val maxBlurPx = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP, 14f, overlayRoot.resources.displayMetrics
+        )
+
+        val shrinkInterp = PathInterpolator(0.32f, 0.0f, 0.25f, 1.0f)
+        val moveInterp = PathInterpolator(0.36f, 0.0f, 0.16f, 1.0f)
+        val expandInterp = PathInterpolator(0.22f, 0.12f, 0.18f, 1.0f)
+
+        val oldShader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) RuntimeShader(SHADER_SRC) else null
+        val newShader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) RuntimeShader(SHADER_SRC) else null
+
+        val applyFrame: (Float) -> Unit = { t ->
+            overlayRoot.getLocationOnScreen(overlayLoc)
+            val oldCx = (oldSnapshot.screenLeft - overlayLoc[0]) + oldW * 0.5f
+            val oldCy = (oldSnapshot.screenTop - overlayLoc[1]) + oldH * 0.5f
+            val dx = newCx - oldCx
+            val dy = newCy - oldCy
+
+            // 1. Shrink keyboard lama jadi bola bulat: t=0.00..0.22
+            val shrinkRaw = (t / 0.22f).coerceIn(0f, 1f)
+            val oldProgress = 1f - shrinkInterp.getInterpolation(shrinkRaw)
+
+            // 2. Geser bola berbentuk meteor ke tujuan: t=0.20..0.46 (selesai tepat sebelum expand)
+            val moveRaw = ((t - 0.20f) / 0.26f).coerceIn(0f, 1f)
+            val moveT = moveInterp.getInterpolation(moveRaw)
+            val curCx = oldCx + dx * moveT
+            val curCy = oldCy + dy * moveT
+
+            val glideBell = if (moveRaw in 0.0001f..0.9999f) sin(PI * moveRaw).toFloat() else 0f
+            val stretchAmount = maxStretch * glideBell
+            val curOrbRadiusPx = orbRadiusPx * (1f - travelFactor * 0.30f * glideBell)
+
+            // Swap isi di tengah luncuran saat bola paling kecil & blur
+            val swapT = ((t - 0.27f) / 0.12f).coerceIn(0f, 1f)
+
+            // 3. Expand dari bola bulat sempurna ke keyboard tujuan: t=0.46..1.00 (stretch sudah 0)
+            val expandRaw = ((t - 0.46f) / 0.54f).coerceIn(0f, 1f)
+            val newProgress = expandInterp.getInterpolation(expandRaw)
+
+            if (swapT < 1f) {
+                if (oldLayer.visibility != View.VISIBLE) oldLayer.visibility = View.VISIBLE
+                oldLayer.alpha = 1f
+                oldLayer.translationX = curCx - oldW * 0.5f
+                oldLayer.translationY = curCy - oldH * 0.5f
+                if (oldShader != null) {
+                    applyEffect(
+                        oldLayer, oldShader, oldW, oldH, oldProgress, maxBlurPx,
+                        dirX, dirY, stretchAmount, curOrbRadiusPx, true
+                    )
+                } else {
+                    val s = 0.25f + 0.75f * oldProgress
+                    oldLayer.scaleX = s
+                    oldLayer.scaleY = s
+                }
+            } else if (oldLayer.visibility != View.GONE) {
+                oldLayer.visibility = View.GONE
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    oldLayer.setRenderEffect(null)
+                }
+            }
+
+            if (swapT > 0f) {
+                if (newLayer.visibility != View.VISIBLE) newLayer.visibility = View.VISIBLE
+                newLayer.alpha = swapT
+                newLayer.translationX = curCx - newW * 0.5f
+                newLayer.translationY = curCy - newH * 0.5f
+                if (newShader != null) {
+                    applyEffect(
+                        newLayer, newShader, newW, newH, newProgress, maxBlurPx,
+                        dirX, dirY, stretchAmount, curOrbRadiusPx, true
+                    )
+                } else {
+                    val s = 0.25f + 0.75f * newProgress
+                    newLayer.scaleX = s
+                    newLayer.scaleY = s
+                }
+            } else if (newLayer.visibility != View.INVISIBLE) {
+                newLayer.visibility = View.INVISIBLE
+            }
+        }
+
+        // Terapkan frame 0 secara sinkron agar tidak ada jeda 1 frame sebelum tick pertama ValueAnimator
+        applyFrame(0f)
+
+        currentAnimator?.cancel()
+        currentAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            this.duration = (durationMs * durationScale).toLong()
+            this.interpolator = LinearInterpolator()
+
+            addUpdateListener { anim ->
+                applyFrame(anim.animatedValue as Float)
+            }
+
+            var canceled = false
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    canceled = true
+                }
+                override fun onAnimationEnd(animation: Animator) {
+                    if (currentAnimator == animation) {
+                        currentAnimator = null
+                    }
+                    if (!canceled) {
+                        onRestoreWindow()
+                        cancelMorphOverlay()
+                        onComplete()
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    fun cancelMorphOverlay() {
+        currentAnimator?.cancel()
+        currentAnimator = null
+        activeOverlayRoot?.let { overlay ->
+            pendingPreDrawListener?.let { listener ->
+                if (overlay.viewTreeObserver.isAlive) {
+                    overlay.viewTreeObserver.removeOnPreDrawListener(listener)
+                }
+            }
+            (overlay.parent as? ViewGroup)?.removeView(overlay)
+        }
+        pendingPreDrawListener = null
+        activeOverlayRoot = null
+        activeOldSnapshot?.release()
+        activeOldSnapshot = null
+        activeNewSnapshot?.release()
+        activeNewSnapshot = null
+    }
+
+    fun playIn(view: View, durationMs: Long = 760L, startProgress: Float = 0f, onEnd: (() -> Unit)? = null) {
         currentAnimator?.cancel()
         currentAnimator = null
 
@@ -91,20 +483,27 @@ object FlymeOpticsAnimator {
         )
         if (durationScale == 0f) {
             resetView(view)
+            onEnd?.invoke()
             return
         }
 
         if (view.width <= 0 || view.height <= 0) {
             view.alpha = 0f
             view.doOnPreDraw {
-                startPlayIn(it, durationScale)
+                startPlayIn(it, durationScale, durationMs, startProgress, onEnd)
             }
         } else {
-            startPlayIn(view, durationScale)
+            startPlayIn(view, durationScale, durationMs, startProgress, onEnd)
         }
     }
 
-    private fun startPlayIn(view: View, durationScale: Float) {
+    private fun startPlayIn(
+        view: View,
+        durationScale: Float,
+        durationMs: Long,
+        startProgress: Float,
+        onEnd: (() -> Unit)?
+    ) {
         currentAnimator?.cancel()
         currentAnimator = null
 
@@ -112,20 +511,21 @@ object FlymeOpticsAnimator {
         val h = view.height.toFloat()
         if (w <= 0f || h <= 0f) {
             resetView(view)
+            onEnd?.invoke()
             return
         }
 
         val maxBlurPx = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, 14f, view.resources.displayMetrics
         )
-        val duration = (760 * durationScale).toLong()
-        currentAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+        val duration = (durationMs * durationScale).toLong()
+        currentAnimator = ValueAnimator.ofFloat(startProgress, 1f).apply {
             this.duration = duration
             this.interpolator = PathInterpolator(0.22f, 0.12f, 0.18f, 1.0f)
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val shader = RuntimeShader(SHADER_SRC)
-                applyEffect(view, shader, w, h, 0f, maxBlurPx)
+                applyEffect(view, shader, w, h, startProgress, maxBlurPx)
                 view.alpha = 1f
 
                 addUpdateListener { anim ->
@@ -148,12 +548,15 @@ object FlymeOpticsAnimator {
                         if (currentAnimator == animation) {
                             currentAnimator = null
                         }
+                        if (!canceled) {
+                            onEnd?.invoke()
+                        }
                     }
                 })
             } else {
-                view.scaleX = 0.65f
-                view.scaleY = 0.65f
-                view.alpha = 0f
+                view.scaleX = 0.65f + 0.35f * startProgress
+                view.scaleY = 0.65f + 0.35f * startProgress
+                view.alpha = startProgress
                 addUpdateListener { anim ->
                     val progress = anim.animatedValue as Float
                     val scale = 0.65f + 0.35f * progress
@@ -173,6 +576,9 @@ object FlymeOpticsAnimator {
                         if (currentAnimator == animation) {
                             currentAnimator = null
                         }
+                        if (!canceled) {
+                            onEnd?.invoke()
+                        }
                     }
                 })
             }
@@ -180,7 +586,13 @@ object FlymeOpticsAnimator {
         }
     }
 
-    fun playOut(view: View, onEnd: () -> Unit) {
+    fun playOut(
+        view: View,
+        durationMs: Long = 560L,
+        endProgress: Float = 0f,
+        hideOnEnd: Boolean = true,
+        onEnd: () -> Unit
+    ) {
         cancel(view)
 
         val durationScale = AndroidSettings.Global.getFloat(
@@ -189,7 +601,11 @@ object FlymeOpticsAnimator {
             1f
         )
         if (durationScale == 0f || view.width <= 0 || view.height <= 0) {
-            resetView(view)
+            if (hideOnEnd) {
+                prepareHidden(view)
+            } else {
+                resetView(view)
+            }
             onEnd()
             return
         }
@@ -197,8 +613,8 @@ object FlymeOpticsAnimator {
         val maxBlurPx = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, 14f, view.resources.displayMetrics
         )
-        val duration = (560 * durationScale).toLong()
-        currentAnimator = ValueAnimator.ofFloat(1f, 0f).apply {
+        val duration = (durationMs * durationScale).toLong()
+        currentAnimator = ValueAnimator.ofFloat(1f, endProgress).apply {
             this.duration = duration
             this.interpolator = PathInterpolator(0.35f, 0.0f, 0.18f, 1.0f)
 
@@ -218,10 +634,12 @@ object FlymeOpticsAnimator {
                         canceled = true
                     }
                     override fun onAnimationEnd(animation: Animator) {
-                        if (!canceled) {
+                        if (!canceled && hideOnEnd) {
                             view.alpha = 0f
+                            view.setRenderEffect(null)
+                        } else if (canceled) {
+                            view.setRenderEffect(null)
                         }
-                        view.setRenderEffect(null)
                         if (currentAnimator == animation) {
                             currentAnimator = null
                         }
@@ -244,7 +662,9 @@ object FlymeOpticsAnimator {
                         canceled = true
                     }
                     override fun onAnimationEnd(animation: Animator) {
-                        resetView(view)
+                        if (hideOnEnd || canceled) {
+                            resetView(view)
+                        }
                         if (currentAnimator == animation) {
                             currentAnimator = null
                         }
@@ -264,11 +684,20 @@ object FlymeOpticsAnimator {
         w: Float,
         h: Float,
         progress: Float,
-        maxBlurPx: Float
+        maxBlurPx: Float,
+        stretchDirX: Float = 0f,
+        stretchDirY: Float = 0f,
+        stretchAmount: Float = 0f,
+        minRadiusPx: Float = 0f,
+        opaqueAtZero: Boolean = false
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         shader.setFloatUniform("resolution", w, h)
         shader.setFloatUniform("progress", progress)
+        shader.setFloatUniform("stretchDir", stretchDirX, stretchDirY)
+        shader.setFloatUniform("stretchAmount", stretchAmount)
+        shader.setFloatUniform("minRadiusPx", minRadiusPx)
+        shader.setFloatUniform("opaqueAtZero", if (opaqueAtZero) 1f else 0f)
         val shaderEffect = RenderEffect.createRuntimeShaderEffect(shader, "contents")
         val blurPx = maxBlurPx * (1f - progress).coerceIn(0f, 1f).pow(1.6f)
         val finalEffect = if (blurPx > 0.5f) {

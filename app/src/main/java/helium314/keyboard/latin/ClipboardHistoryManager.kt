@@ -2,12 +2,21 @@
 
 package helium314.keyboard.latin
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.ContentUris
 import android.content.Context
+import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import android.provider.OpenableColumns
+import androidx.core.content.ContextCompat
 import android.text.InputType
 import android.text.TextUtils
 import android.view.LayoutInflater
@@ -48,6 +57,10 @@ class ClipboardHistoryManager(
     private var tempPrimaryClip = false
     private var lastFallbackClipKey: String? = null
     private var lastFallbackTimestamp: Long = 0L
+    private var lastScreenshotMediaId: Long = -1L
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val screenshotCheckRunnable = Runnable { checkLatestScreenshot() }
+    private var screenshotObserver: ContentObserver? = null
 
     private fun ensureDao(): ClipboardDao? {
         if (clipboardDao == null) {
@@ -60,17 +73,139 @@ class ClipboardHistoryManager(
         clipboardManager = latinIME.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboardManager.addPrimaryClipChangedListener(this)
         ensureDao()
+        registerScreenshotObserver()
         if (latinIME.mSettings.current.mClipboardHistoryEnabled)
             fetchPrimaryClip()
     }
 
     fun onDestroy() {
+        unregisterScreenshotObserver()
         clipboardManager.removePrimaryClipChangedListener(this)
     }
 
     fun syncPrimaryClip() {
         if (latinIME.mSettings.current.mClipboardHistoryEnabled) {
             fetchPrimaryClip()
+            checkLatestScreenshot()
+        }
+    }
+
+    private fun hasMediaImagesPermission(): Boolean {
+        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_IMAGES
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        return ContextCompat.checkSelfPermission(latinIME, perm) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun registerScreenshotObserver() {
+        if (screenshotObserver != null) return
+        val observer = object : ContentObserver(mainHandler) {
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                mainHandler.removeCallbacks(screenshotCheckRunnable)
+                mainHandler.postDelayed(screenshotCheckRunnable, 450L)
+            }
+        }
+        runCatching {
+            latinIME.contentResolver.registerContentObserver(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                true,
+                observer
+            )
+            screenshotObserver = observer
+        }
+    }
+
+    private fun unregisterScreenshotObserver() {
+        mainHandler.removeCallbacks(screenshotCheckRunnable)
+        screenshotObserver?.let {
+            runCatching { latinIME.contentResolver.unregisterContentObserver(it) }
+        }
+        screenshotObserver = null
+    }
+
+    private fun checkLatestScreenshot() {
+        if (!latinIME.mSettings.current.mClipboardHistoryEnabled) return
+        val prefs = latinIME.prefs()
+        if (!prefs.getBoolean(Settings.PREF_CLIPBOARD_USE_FILES, Defaults.PREF_CLIPBOARD_USE_FILES)) return
+        if (!hasMediaImagesPermission()) return
+        val dao = ensureDao() ?: return
+
+        val maxSizeBytes = prefs.getInt(
+            Settings.PREF_CLIPBOARD_FILES_SIZE_LIMIT,
+            Defaults.PREF_CLIPBOARD_FILES_SIZE_LIMIT
+        ) * 1_000_000L
+        val minDateAddedSec = (System.currentTimeMillis() / 1000L) - 60L
+
+        val projection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            arrayOf(
+                MediaStore.Images.Media._ID,
+                MediaStore.Images.Media.DISPLAY_NAME,
+                MediaStore.Images.Media.MIME_TYPE,
+                MediaStore.Images.Media.SIZE,
+                MediaStore.Images.Media.RELATIVE_PATH,
+                MediaStore.Images.Media.IS_PENDING
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            arrayOf(
+                MediaStore.Images.Media._ID,
+                MediaStore.Images.Media.DISPLAY_NAME,
+                MediaStore.Images.Media.MIME_TYPE,
+                MediaStore.Images.Media.SIZE,
+                MediaStore.Images.Media.DATA
+            )
+        }
+
+        try {
+            latinIME.contentResolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                "${MediaStore.Images.Media.DATE_ADDED} >= ?",
+                arrayOf(minDateAddedSec.toString()),
+                "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC"
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+                val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE)
+                val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
+                val pathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    cursor.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
+                } else {
+                    @Suppress("DEPRECATION")
+                    cursor.getColumnIndex(MediaStore.Images.Media.DATA)
+                }
+                val pendingCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    cursor.getColumnIndex(MediaStore.Images.Media.IS_PENDING)
+                } else -1
+
+                var checked = 0
+                while (cursor.moveToNext() && checked < 5) {
+                    checked++
+                    if (pendingCol >= 0 && cursor.getInt(pendingCol) != 0) continue
+                    val size = cursor.getLong(sizeCol)
+                    if (size <= 0L || size > maxSizeBytes) continue
+
+                    val displayName = cursor.getString(nameCol) ?: ""
+                    val path = if (pathCol >= 0) (cursor.getString(pathCol) ?: "") else ""
+                    val isScreenshot = path.contains("screenshot", ignoreCase = true)
+                            || displayName.contains("screenshot", ignoreCase = true)
+                    if (!isScreenshot) continue
+
+                    val id = cursor.getLong(idCol)
+                    if (id == lastScreenshotMediaId) return
+
+                    val contentUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+                    val mime = cursor.getString(mimeCol)?.takeIf { it.startsWith("image/") } ?: "image/png"
+                    val desc = ClipDescription(displayName.ifEmpty { "Screenshot" }, arrayOf(mime))
+                    lastScreenshotMediaId = id
+                    dao.addClipUri(System.currentTimeMillis(), false, contentUri, desc, latinIME)
+                    return
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "error checking latest screenshot", e)
         }
     }
 

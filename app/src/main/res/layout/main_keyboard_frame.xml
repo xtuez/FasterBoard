@@ -174,12 +174,5 @@
             android:tint="#a00000"
             android:layout_gravity="top"
             />
-        <ImageView
-            android:id="@+id/resize_handle"
-            android:visibility="gone"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_gravity="bottom|end"
-            android:src="@drawable/ic_float_resize_corner" />
     </helium314.keyboard.latin.KeyboardWrapperView>
 </LinearLayout>

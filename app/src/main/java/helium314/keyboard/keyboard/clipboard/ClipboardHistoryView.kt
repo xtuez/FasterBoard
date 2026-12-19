@@ -109,6 +109,12 @@ class ClipboardHistoryView @JvmOverloads constructor(
     }
 
     private fun applyBottomNavigationInset() {
+        if (Settings.getValues().mIsFloatingKeyboard) {
+            if (paddingBottom != 0) {
+                setPadding(paddingLeft, paddingTop, paddingRight, 0)
+            }
+            return
+        }
         var rootInsets = androidx.core.view.ViewCompat.getRootWindowInsets(this)
         if (rootInsets == null) {
             rootInsets = androidx.core.view.ViewCompat.getRootWindowInsets(rootView)
@@ -120,6 +126,7 @@ class ClipboardHistoryView @JvmOverloads constructor(
             }
         }
     }
+
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val res = context.resources
@@ -189,6 +196,11 @@ class ClipboardHistoryView @JvmOverloads constructor(
 
     private fun setupBottomRowKeyboard(editorInfo: EditorInfo, listener: KeyboardActionListener) {
         val keyboardView = findViewById<MainKeyboardView>(R.id.bottom_row_keyboard)
+        val isFloating = Settings.getValues().mIsFloatingKeyboard
+        keyboardView.fitsSystemWindows = !isFloating
+        if (isFloating) {
+            keyboardView.setPadding(0, 0, 0, 0)
+        }
         keyboardView.setKeyboardActionListener(listener)
         PointerTracker.switchTo(keyboardView)
         val kls = KeyboardLayoutSet.Builder.buildEmojiClipBottomRow(context, editorInfo)

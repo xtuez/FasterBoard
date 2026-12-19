@@ -1921,6 +1921,13 @@ public final class InputLogic {
             return;
         }
 
+        if (!mWordComposer.isComposingWord()
+                && mConnection.getCodePointBeforeCursor() == Constants.NOT_A_CODE
+                && !mConnection.hasTextAfterCursor()) {
+            mSuggestionStripViewAccessor.setNeutralSuggestionStrip();
+            return;
+        }
+
         AsyncResultHolder<SuggestedWords> holder = new AsyncResultHolder<>("Suggest");
         TextAtCursor textAtCursor = mConnection.getTextAtCursor(); // get it now, because in callback we time out (thread issue with InputConnection?)
         String typedWordString = mWordComposer.getTypedWord(); // get it now, because in edge cases it might have changed by the time we execute the callback
@@ -1993,6 +2000,12 @@ public final class InputLogic {
         }
 
         if (!mConnection.isCursorTouchingWord(settingsValues.mSpacingAndPunctuations, true /* checkTextAfter */)) {
+            if (mConnection.getCodePointBeforeCursor() == Constants.NOT_A_CODE
+                    && !mConnection.hasTextAfterCursor()) {
+                mSuggestionStripViewAccessor.setNeutralSuggestionStrip();
+                mConnection.finishComposingText();
+                return;
+            }
             // Show predictions.
             mWordComposer.setCapitalizedModeAtStartComposingTime(CapsMode.OFF);
             mLatinIME.mHandler.postUpdateSuggestionStrip(InputStyle.RECORRECTION);

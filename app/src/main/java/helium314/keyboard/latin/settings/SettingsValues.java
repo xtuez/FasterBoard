@@ -186,6 +186,8 @@ public class SettingsValues {
     private final boolean mOverrideShowingSuggestions;
     public final boolean mSuggestClipboardContent;
     public final boolean mWallpaperLiquidGlass;
+    public final int mWallpaperLiquidGlassFrosted;
+
     public final boolean mIncognitoModeEnabled;
     public final boolean mLongPressSymbolsForNumpad;
 
@@ -274,6 +276,7 @@ public class SettingsValues {
         mBackspaceRevertsAutocorrect = prefs.getBoolean(Settings.PREF_BACKSPACE_REVERTS_AUTOCORRECT, Defaults.PREF_BACKSPACE_REVERTS_AUTOCORRECT);
         mBigramPredictionEnabled = prefs.getBoolean(Settings.PREF_BIGRAM_PREDICTIONS, Defaults.PREF_BIGRAM_PREDICTIONS);
         mWallpaperLiquidGlass = prefs.getBoolean(Settings.PREF_WALLPAPER_LIQUID_GLASS, Defaults.PREF_WALLPAPER_LIQUID_GLASS);
+        mWallpaperLiquidGlassFrosted = readIntSafe(prefs, Settings.PREF_WALLPAPER_LIQUID_GLASS_FROSTED, Defaults.PREF_WALLPAPER_LIQUID_GLASS_FROSTED);
         mSuggestPunctuation = prefs.getBoolean(Settings.PREF_SUGGEST_PUNCTUATION, Defaults.PREF_SUGGEST_PUNCTUATION);
         mSuggestClipboardContent = prefs.getBoolean(Settings.PREF_SUGGEST_CLIPBOARD_CONTENT, Defaults.PREF_SUGGEST_CLIPBOARD_CONTENT);
         mDoubleSpacePeriodTimeout = 1100; // ms

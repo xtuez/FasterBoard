@@ -217,6 +217,7 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     public static final String PREF_ABC_AFTER_SYMBOL_SPACE = "abc_after_symbol_space";
     public static final String PREF_ABC_AFTER_NUMPAD_SPACE = "abc_after_numpad_space";
     public static final String PREF_WALLPAPER_LIQUID_GLASS = "wallpaper_liquid_glass";
+    public static final String PREF_WALLPAPER_LIQUID_GLASS_FROSTED = "wallpaper_liquid_glass_frosted";
     public static final String PREF_REMOVE_REDUNDANT_POPUPS = "remove_redundant_popups";
     public static final String PREF_SPACE_BAR_TEXT = "space_bar_text";
     public static final String PREF_TIMESTAMP_FORMAT = "timestamp_format";
@@ -555,6 +556,13 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
 
     public static File getCustomBackgroundFile(final Context context, final boolean night, final boolean landscape) {
         return new File(DeviceProtectedUtils.getFilesDir(context), "custom_background_image" + (landscape ? "_landscape" : "") + (night ? "_night" : ""));
+    }
+
+    public static boolean hasActiveUserBackgroundImage(final Context context) {
+        final SharedPreferences prefs = KtxKt.prefs(context);
+        final boolean isNight = ResourceUtils.isNight(context.getResources())
+                && prefs.getBoolean(PREF_THEME_DAY_NIGHT, Defaults.PREF_THEME_DAY_NIGHT);
+        return readUserBackgroundImage(context, isNight) != null;
     }
 
     public static void clearCachedBackgroundImages() {

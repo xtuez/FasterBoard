@@ -169,13 +169,19 @@ public class KeyboardView extends View {
             if (mLiquidGlassRenderer == null) {
                 mLiquidGlassRenderer = new helium314.keyboard.latin.common.LiquidGlassKeyRenderer(getResources().getDisplayMetrics().density);
             }
-            mLiquidGlassRenderer.updateBackdrop(backdrop.getSharpBitmap(), backdrop.getSharpBitmap().getWidth(), backdrop.getSharpBitmap().getHeight());
+            boolean changed = mLiquidGlassRenderer.getBackdrop() != backdrop
+                    || Math.abs(mWallpaperGlassOffsetX - offsetX) > 0.5f
+                    || Math.abs(mWallpaperGlassOffsetY - offsetY) > 0.5f;
+            mLiquidGlassRenderer.setBackdrop(backdrop);
             mWallpaperGlassOffsetX = offsetX;
             mWallpaperGlassOffsetY = offsetY;
-        } else {
+            if (changed) {
+                invalidateAllKeys();
+            }
+        } else if (mLiquidGlassRenderer != null) {
             mLiquidGlassRenderer = null;
+            invalidateAllKeys();
         }
-        invalidateAllKeys();
     }
 
     public KeyboardView(final Context context, final AttributeSet attrs) {
@@ -821,10 +827,23 @@ public class KeyboardView extends View {
 
         // Draw key icon.
         if (label == null && icon != null) {
-            int iconWidth = key.getCode() == Constants.CODE_SPACE && icon instanceof NinePatchDrawable
-                ? (int) (keyWidth * mSpacebarIconWidthRatio * mIconScaleFactor)
-                : (int) (Math.min(icon.getIntrinsicWidth(), keyWidth) * mIconScaleFactor);
-            int iconHeight = (int) (icon.getIntrinsicHeight() * mIconScaleFactor);
+            int iconWidth;
+            int iconHeight;
+            if (key.getCode() == Constants.CODE_SPACE && icon instanceof NinePatchDrawable) {
+                iconWidth = (int) (keyWidth * mSpacebarIconWidthRatio * mIconScaleFactor);
+                iconHeight = (int) (icon.getIntrinsicHeight() * mIconScaleFactor);
+            } else {
+                float rawW = icon.getIntrinsicWidth() * mIconScaleFactor;
+                float rawH = icon.getIntrinsicHeight() * mIconScaleFactor;
+                float maxW = keyWidth * 0.72f;
+                float maxH = keyHeight * 0.72f;
+                float fitScale = 1.0f;
+                if (rawW > 0f && rawH > 0f && maxW > 0f && maxH > 0f) {
+                    fitScale = Math.min(1.0f, Math.min(maxW / rawW, maxH / rawH));
+                }
+                iconWidth = Math.max(1, Math.round(rawW * fitScale));
+                iconHeight = Math.max(1, Math.round(rawH * fitScale));
+            }
             int iconY = key.isAlignIconToBottom()
                 ? keyHeight - iconHeight
                 : (keyHeight - iconHeight) / 2; // Align vertically center.

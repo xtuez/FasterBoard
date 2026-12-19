@@ -131,6 +131,8 @@ fun AppearanceScreen(
         || Settings.getCustomBackgroundFile(ctx, false, true).isFile
         || Settings.getCustomBackgroundFile(ctx, true, false).isFile
         || Settings.getCustomBackgroundFile(ctx, true, true).isFile
+    val liquidGlassEnabled = hasCustomWallpaper
+        && prefs.getBoolean(Settings.PREF_WALLPAPER_LIQUID_GLASS, Defaults.PREF_WALLPAPER_LIQUID_GLASS)
     val items = listOf(
         R.string.settings_screen_theme,
         Settings.PREF_THEME_STYLE,
@@ -155,6 +157,7 @@ fun AppearanceScreen(
         SettingsWithoutKey.BACKGROUND_IMAGE,
         SettingsWithoutKey.BACKGROUND_IMAGE_LANDSCAPE,
         if (hasCustomWallpaper) Settings.PREF_WALLPAPER_LIQUID_GLASS else null,
+        if (liquidGlassEnabled) Settings.PREF_WALLPAPER_LIQUID_GLASS_FROSTED else null,
         R.string.settings_category_miscellaneous,
         Settings.PREF_SPACE_BAR_TEXT,
         SettingsWithoutKey.CUSTOM_FONT,
@@ -370,6 +373,16 @@ fun createAppearanceSettings(context: Context) = listOf(
     },
     Setting(context, Settings.PREF_WALLPAPER_LIQUID_GLASS, R.string.prefs_wallpaper_liquid_glass, R.string.prefs_wallpaper_liquid_glass_summary) {
         SwitchPreference(it, Defaults.PREF_WALLPAPER_LIQUID_GLASS) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+    },
+    Setting(context, Settings.PREF_WALLPAPER_LIQUID_GLASS_FROSTED, R.string.prefs_wallpaper_liquid_glass_frosted) { setting ->
+        SliderPreference(
+            name = setting.title,
+            key = setting.key,
+            default = Defaults.PREF_WALLPAPER_LIQUID_GLASS_FROSTED,
+            range = 0f..100f,
+            stepSize = 5,
+            description = { "${it.toInt()}%" }
+        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
     },
     Setting(context, Settings.PREF_SPACE_BAR_TEXT, R.string.prefs_space_bar_text) {
         TextInputPreference(it, Defaults.PREF_SPACE_BAR_TEXT)

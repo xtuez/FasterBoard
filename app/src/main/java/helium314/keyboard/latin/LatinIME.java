@@ -1011,7 +1011,9 @@ public class LatinIME extends InputMethodService implements
                     window.setNavigationBarContrastEnforced(false);
                 }
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                    final int blurRadius = Settings.getInstance().getCurrent().mGlassBlurRadius;
+                    final int blurRadius = Settings.hasActiveUserBackgroundImage(this)
+                            ? 0
+                            : Settings.getInstance().getCurrent().mGlassBlurRadius;
                     window.setBackgroundBlurRadius(blurRadius);
                     window.getDecorView().post(() -> {
                         if (window.getDecorView().isAttachedToWindow()) {

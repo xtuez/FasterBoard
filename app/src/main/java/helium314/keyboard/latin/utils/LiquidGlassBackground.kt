@@ -224,11 +224,14 @@ class RoundedTopBlurDrawable(context: Context, cornerRadiusDp: Float = 24f) : Gr
     }
 }
 
+@Volatile var suppressWindowBlurForTransition: Boolean = false
+
 fun updateWindowBlurMaskForFloating(view: View) {
     val roundedTopBlurDrawable = view.rootView.background as? RoundedTopBlurDrawable
     val settingsValues = helium314.keyboard.latin.settings.Settings.getValues()
     val isFloating = settingsValues?.mIsFloatingKeyboard == true
-    val blurRadius = settingsValues?.mGlassBlurRadius ?: 0
+    val hasCustomWallpaper = helium314.keyboard.latin.settings.Settings.hasActiveUserBackgroundImage(view.context)
+    val blurRadius = if (suppressWindowBlurForTransition || hasCustomWallpaper) 0 else (settingsValues?.mGlassBlurRadius ?: 0)
     if (isFloating) {
         val mainKeyboardFrame = view.rootView.findViewById<View>(R.id.main_keyboard_frame) ?: return
         val loc = IntArray(2)

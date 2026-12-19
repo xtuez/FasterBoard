@@ -221,6 +221,9 @@ public final class InputView extends FrameLayout {
     @Override
     protected void onDetachedFromWindow() {
         cancelPasteParticleAnimation();
+        if (!mIsPreviewMode) {
+            FloatingKeyboardUtils.dismissResizePopup();
+        }
         super.onDetachedFromWindow();
     }
 
@@ -425,32 +428,23 @@ public final class InputView extends FrameLayout {
 
         if (userBitmap != null && !userBitmap.isRecycled() && settings.mWallpaperLiquidGlass) {
             final android.graphics.Bitmap bmp = userBitmap;
+            final int bgBlurPct = settings.mGlassBlurRadius;
+            final int keyFrostPct = settings.mWallpaperLiquidGlassFrosted;
             mainKeyboardFrame.setBackground(new android.graphics.drawable.Drawable() {
                 private final android.graphics.Path clipPath = new android.graphics.Path();
-                private final android.graphics.Matrix matrix = new android.graphics.Matrix();
+                private final android.graphics.Rect dstRect = new android.graphics.Rect();
                 private final android.graphics.Paint paint = new android.graphics.Paint(
                     android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
                 private int lastW = -1;
                 private int lastH = -1;
                 private helium314.keyboard.latin.common.WallpaperGlassBackdrop backdrop;
 
-                private void updateMatrix(int w, int h) {
+                private void rebuildBackdrop(int w, int h) {
                     if (w <= 0 || h <= 0 || bmp.isRecycled()) return;
-                    float bw = bmp.getWidth();
-                    float bh = bmp.getHeight();
-                    float scale = Math.max(w / bw, h / bh);
-                    float dx = (w - bw * scale) * 0.5f;
-                    float dy = (h - bh * scale) * 0.5f;
-                    matrix.reset();
-                    matrix.postScale(scale, scale);
-                    matrix.postTranslate(dx, dy);
                     if (backdrop != null) {
                         backdrop.recycle();
                     }
-                    backdrop = new helium314.keyboard.latin.common.WallpaperGlassBackdrop(bmp, w, h);
-                    if (mMainKeyboardView != null) {
-                        mMainKeyboardView.setWallpaperGlassBackdrop(backdrop, mainKeyboardFrame, 0f, 0f);
-                    }
+                    backdrop = new helium314.keyboard.latin.common.WallpaperGlassBackdrop(bmp, w, h, bgBlurPct, keyFrostPct);
                 }
 
                 @Override
@@ -463,7 +457,8 @@ public final class InputView extends FrameLayout {
                     if (w != lastW || h != lastH) {
                         lastW = w;
                         lastH = h;
-                        updateMatrix(w, h);
+                        dstRect.set(0, 0, w, h);
+                        rebuildBackdrop(w, h);
                         helium314.keyboard.latin.common.SquircleKeyDrawable.buildSquirclePath(
                             clipPath, 0f, 0f, w, h, cornerRadiusPx,
                             helium314.keyboard.latin.common.SquircleKeyDrawable.DEFAULT_SMOOTHING, isFloating
@@ -481,8 +476,8 @@ public final class InputView extends FrameLayout {
                     int save = canvas.save();
                     canvas.translate(b.left, b.top);
                     canvas.clipPath(clipPath);
-                    if (!bmp.isRecycled() && backdrop != null) {
-                        canvas.drawBitmap(backdrop.getSharpBitmap(), 0f, 0f, paint);
+                    if (backdrop != null && backdrop.isValid()) {
+                        canvas.drawBitmap(backdrop.getBgBitmap(), null, dstRect, paint);
                     }
                     canvas.restoreToCount(save);
                     bg.setAlpha(0);
@@ -508,28 +503,15 @@ public final class InputView extends FrameLayout {
         } else if (userBitmap != null && !userBitmap.isRecycled()) {
             if (mMainKeyboardView != null) mMainKeyboardView.setWallpaperGlassBackdrop(null, null, 0f, 0f);
             final android.graphics.Bitmap bmp = userBitmap;
-            final float bgBlurPx = android.util.TypedValue.applyDimension(
-                android.util.TypedValue.COMPLEX_UNIT_DIP, settings.mGlassBlurRadius * 0.35f, getResources().getDisplayMetrics());
+            final int bgBlurPct = settings.mGlassBlurRadius;
             mainKeyboardFrame.setBackground(new android.graphics.drawable.Drawable() {
                 private final android.graphics.Path clipPath = new android.graphics.Path();
-                private final android.graphics.Matrix matrix = new android.graphics.Matrix();
+                private final android.graphics.Rect dstRect = new android.graphics.Rect();
                 private final android.graphics.Paint paint = new android.graphics.Paint(
                     android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
-                private android.graphics.RenderNode blurNode = null;
+                private helium314.keyboard.latin.common.WallpaperGlassBackdrop backdrop;
                 private int lastW = -1;
                 private int lastH = -1;
-
-                private void updateMatrix(int w, int h) {
-                    if (w <= 0 || h <= 0 || bmp.isRecycled()) return;
-                    float bw = bmp.getWidth();
-                    float bh = bmp.getHeight();
-                    float scale = Math.max(w / bw, h / bh);
-                    float dx = (w - bw * scale) * 0.5f;
-                    float dy = (h - bh * scale) * 0.5f;
-                    matrix.reset();
-                    matrix.postScale(scale, scale);
-                    matrix.postTranslate(dx, dy);
-                }
 
                 @Override
                 public void draw(@androidx.annotation.NonNull android.graphics.Canvas canvas) {
@@ -541,37 +523,24 @@ public final class InputView extends FrameLayout {
                     if (w != lastW || h != lastH) {
                         lastW = w;
                         lastH = h;
-                        updateMatrix(w, h);
+                        dstRect.set(0, 0, w, h);
+                        if (backdrop != null) {
+                            backdrop.recycle();
+                        }
+                        if (!bmp.isRecycled()) {
+                            backdrop = new helium314.keyboard.latin.common.WallpaperGlassBackdrop(bmp, w, h, bgBlurPct, 0);
+                        }
                         helium314.keyboard.latin.common.SquircleKeyDrawable.buildSquirclePath(
                             clipPath, 0f, 0f, w, h, cornerRadiusPx,
                             helium314.keyboard.latin.common.SquircleKeyDrawable.DEFAULT_SMOOTHING, isFloating
                         );
-                        if (blurNode != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                            blurNode.discardDisplayList();
-                            blurNode = null;
-                        }
                     }
 
                     int save = canvas.save();
                     canvas.translate(b.left, b.top);
                     canvas.clipPath(clipPath);
-
-                    if (!bmp.isRecycled()) {
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
-                                && canvas.isHardwareAccelerated() && bgBlurPx > 0.5f) {
-                            if (blurNode == null) {
-                                blurNode = new android.graphics.RenderNode("KeyboardBgImageBlur");
-                                blurNode.setPosition(0, 0, w, h);
-                                blurNode.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
-                                    bgBlurPx, bgBlurPx, android.graphics.Shader.TileMode.CLAMP));
-                                android.graphics.RecordingCanvas rc = blurNode.beginRecording();
-                                rc.drawBitmap(bmp, matrix, paint);
-                                blurNode.endRecording();
-                            }
-                            canvas.drawRenderNode(blurNode);
-                        } else {
-                            canvas.drawBitmap(bmp, matrix, paint);
-                        }
+                    if (backdrop != null && backdrop.isValid()) {
+                        canvas.drawBitmap(backdrop.getBgBitmap(), null, dstRect, paint);
                     }
                     canvas.restoreToCount(save);
 
@@ -623,7 +592,12 @@ public final class InputView extends FrameLayout {
         View keyboardView = findViewById(R.id.keyboard_view);
         if (keyboardView != null) keyboardView.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         View suggestionStrip = findViewById(R.id.suggestion_strip_view);
-        if (suggestionStrip != null) suggestionStrip.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        if (suggestionStrip != null) {
+            suggestionStrip.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+            if (!mIsPreviewMode && suggestionStrip instanceof helium314.keyboard.latin.suggestions.SuggestionStripView ssv) {
+                ssv.updateFloatingScale();
+            }
+        }
 
         float bottomPaddingScale = Settings.getValues().mBottomPaddingScale;
         int negativePaddingPx = 0;
@@ -700,9 +674,13 @@ public final class InputView extends FrameLayout {
 
         ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) mainKeyboardFrame.getLayoutParams();
         if (params != null) {
-            params.bottomMargin = -negativePaddingPx;
+            params.rightMargin = 0;
+            params.bottomMargin = isFloating ? 0 : -negativePaddingPx;
             mainKeyboardFrame.setLayoutParams(params);
             mainKeyboardFrame.requestLayout();
+        }
+        if (isFloating && !mIsPreviewMode) {
+            post(() -> FloatingKeyboardUtils.updateResizePopup(this));
         }
 
         if (!mIsPreviewMode) {

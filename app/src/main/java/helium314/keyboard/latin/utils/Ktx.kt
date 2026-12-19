@@ -127,7 +127,7 @@ fun InputMethodService.updateSoftInputWindowLayoutParameters(inputView: View?) {
     val lp = window.attributes
     if (isFloating) {
         val floatingWidth = helium314.keyboard.latin.settings.Settings.getValues().mFloatingWidth
-        val (x, y) = FloatingKeyboardUtils.readPosition(this, resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        val (x, y) = FloatingKeyboardUtils.readPosition(this, resources.displayMetrics.widthPixels - floatingWidth, resources.displayMetrics.heightPixels, saveClamped = false)
         lp.width = floatingWidth
         lp.height = WindowManager.LayoutParams.WRAP_CONTENT
         lp.gravity = Gravity.TOP or Gravity.START

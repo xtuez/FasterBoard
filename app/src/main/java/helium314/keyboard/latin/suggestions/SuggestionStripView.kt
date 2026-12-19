@@ -125,6 +125,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     private val enabledToolKeyBackground = GradientDrawable()
     private var direction = 1 // 1 if LTR, -1 if RTL
 
+    private val baseWordTextSizePx: Float = wordViews.firstOrNull()?.textSize
+        ?: TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 15f, resources.displayMetrics)
+
     private val toolbarKeyLayoutParams = LinearLayout.LayoutParams(
         resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_edge_key_width),
         LinearLayout.LayoutParams.MATCH_PARENT
@@ -168,6 +171,73 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         pinnedKeys.isGone = true
 
         updateKeys()
+        updateFloatingScale()
+    }
+
+    fun updateFloatingScale() {
+        val sv = Settings.getValues() ?: return
+        val isFloating = sv.mIsFloatingKeyboard
+        val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+        val scale = if (isFloating) {
+            (sv.mFloatingWidth.toFloat() / (screenW * 0.85f)).coerceIn(0.45f, 1.0f)
+        } else {
+            1.0f
+        }
+
+        val targetStripH = if (isFloating) {
+            (44.dpToPx(resources) * scale).toInt().coerceAtLeast(24.dpToPx(resources))
+        } else {
+            60.dpToPx(resources)
+        }
+        val padTop = if (isFloating) (3.dpToPx(resources) * scale).toInt().coerceAtLeast(1) else 16.dpToPx(resources)
+        val padBottom = if (isFloating) (3.dpToPx(resources) * scale).toInt().coerceAtLeast(1) else 4.dpToPx(resources)
+
+        (parent as? View)?.let { stripContainer ->
+            val lp = stripContainer.layoutParams
+            if (lp != null && lp.height != targetStripH) {
+                lp.height = targetStripH
+                stripContainer.layoutParams = lp
+            }
+            stripContainer.findViewById<View>(R.id.emoji_tab_strip)?.let { emojiTab ->
+                val emojiTop = if (isFloating) (4.dpToPx(resources) * scale).toInt().coerceAtLeast(1) else 14.dpToPx(resources)
+                emojiTab.setPadding(emojiTab.paddingLeft, emojiTop, emojiTab.paddingRight, padBottom)
+            }
+        }
+
+        stripWrapper.setPadding(stripWrapper.paddingLeft, padTop, stripWrapper.paddingRight, padBottom)
+
+        val contentH = (targetStripH - padTop - padBottom).coerceAtLeast(16.dpToPx(resources))
+        val expandLp = toolbarExpandKey.layoutParams
+        if (expandLp != null) {
+            expandLp.width = contentH
+            expandLp.height = contentH
+            toolbarExpandKey.layoutParams = expandLp
+        }
+        val iconPad = (4.dpToPx(resources) * scale).toInt().coerceAtLeast(1)
+        toolbarExpandKey.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+        toolbarExpandKey.setPadding(iconPad, iconPad, iconPad, iconPad)
+
+        val pillMarginPx = (3.dpToPx(resources) * scale).toInt().coerceAtLeast(1)
+        for (i in 0 until toolbar.childCount) {
+            val child = toolbar.getChildAt(i)
+            (child.layoutParams as? LinearLayout.LayoutParams)?.apply {
+                marginStart = pillMarginPx
+                marginEnd = pillMarginPx
+            }
+            if (child is ImageButton) {
+                child.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                child.setPadding(iconPad, iconPad, iconPad, iconPad)
+            }
+        }
+
+        val scaledTextSize = baseWordTextSizePx * scale
+        for (word in wordViews) {
+            word.setTextSize(TypedValue.COMPLEX_UNIT_PX, scaledTextSize)
+            (word.layoutParams as? LinearLayout.LayoutParams)?.apply {
+                marginStart = pillMarginPx
+                marginEnd = pillMarginPx
+            }
+        }
     }
 
     private lateinit var listener: Listener
